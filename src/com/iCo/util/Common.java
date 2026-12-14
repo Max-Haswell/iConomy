@@ -64,9 +64,11 @@ public class Common {
     }
 
     public static String formatted(String amount, List<String> maj, List<String> min) {
+        if(amount == null)
+            amount = "0";
         if(Constants.Nodes.isSingle.getBoolean())
             if(amount.contains("."))
-                amount = amount.split("\\.")[0];
+                amount = amount.split("\\.", 2)[0];
 
         String formatted;
         String famount = amount.replace(",", "");
@@ -75,13 +77,14 @@ public class Common {
             String[] pieces;
             String[] fpieces;
 
-            if(amount.contains(".")) {
-                pieces = amount.split("\\.");
-                fpieces = new String[] { pieces[0].replace(",", ""), pieces[1] };
-            } else {
-                pieces = new String[] { amount, "0" };
-                fpieces = new String[] { amount.replace(",", ""), "0" };
-            }
+            // split("\\.") отбрасывает хвостовую пустую часть: сумма "1."
+            // давала массив из одного элемента и ArrayIndexOutOfBoundsException.
+            // Лимит 2 сохраняет пустую дробь, а пустые части нормализуются в "0".
+            String[] parts = amount.split("\\.", 2);
+            String whole = (parts.length > 0 && !parts[0].isEmpty()) ? parts[0] : "0";
+            String fraction = (parts.length > 1 && !parts[1].isEmpty()) ? parts[1] : "0";
+            pieces = new String[] { whole, fraction };
+            fpieces = new String[] { whole.replace(",", ""), fraction };
 
             if(Constants.Nodes.isSplit.getBoolean()) {
                 String major = currency(maj, pluralForm(fpieces[0]));
@@ -112,7 +115,22 @@ public class Common {
             formatted = amount + " " + currency(maj, plural(Double.valueOf(famount)));
         }
 
+        // При Seperate=true сумма "-0.50" теряла знак: целая часть "-0"
+        // считалась нулём, в результат попадали только монеты без минуса.
+        if(famount.startsWith("-") && !formatted.startsWith("-"))
+            formatted = "-" + formatted;
+
         return formatted;
+    }
+
+    /** Одна проверка на NaN/бесконечность для команд, публичного API, процентов и БД. */
+    public static boolean isFinite(double value) {
+        return !Double.isNaN(value) && !Double.isInfinite(value);
+    }
+
+    /** LIMIT подставляется в SQL числом: отрицательный или огромный ломал запрос. */
+    public static int boundedTop(int amount) {
+        return Math.max(0, Math.min(amount, 1000));
     }
 
     /** Безопасный выбор формы названия валюты: конфиг может быть пустым или коротким. */

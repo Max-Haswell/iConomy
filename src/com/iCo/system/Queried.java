@@ -124,12 +124,18 @@ public class Queried {
 
     /** Имя SQL-таблицы из конфига не должно стать инъекцией. */
     public static String safeTableName(String name) {
+        return safeTableName(name, true);
+    }
+
+    /** Тот же whitelist без записи в лог: для производных имён таблиц. */
+    public static String safeTableName(String name, boolean warn) {
         String candidate = String.valueOf(name).trim();
         if(candidate.matches("[A-Za-z_][A-Za-z0-9_]*"))
             return candidate;
 
-        Common.warn("[iCo] Недопустимое имя SQL-таблицы: " + candidate
-                + "; используется iConomy");
+        if(warn)
+            Common.warn("[iCo] Недопустимое имя SQL-таблицы: " + candidate
+                    + "; используется iConomy");
         return "iConomy";
     }
 
@@ -143,7 +149,8 @@ public class Queried {
         inventory = null;
     }
 
-    private static void fire(Event event) {
+    /** Единая точка вызова событий: доступна Holdings и публичному API. */
+    static void fire(Event event) {
         if(iConomy.Server == null || !iConomy.Server.isPrimaryThread())
             return;
 
@@ -271,6 +278,12 @@ public class Queried {
         List<Account> accounts = new ArrayList<Account>();
         List<Account> finals = new ArrayList<Account>();
         List<String> total = new ArrayList<String>();
+
+        // LIMIT подставляется в SQL числом из публичного API: отрицательное
+        // значение ломало запрос, огромное перегружало сервер.
+        amount = Common.boundedTop(amount);
+        if(amount == 0)
+            return finals;
 
         if(isFlat()) {
             if (useInventoryDB())
@@ -548,6 +561,13 @@ public class Queried {
     }
 
     private static void setBalance(String name, double balance, String where, boolean log) {
+        // Публичное API (Vault, AccountStorage, /money set) попадает сюда минуя
+        // Holdings.math(): неконечное число испортило бы всю экономику сервера.
+        if(!Common.isFinite(balance)) {
+            Common.warn("[iCo] Попытка записать неконечный баланс " + name + ": " + balance);
+            return;
+        }
+
         double original = 0.0;
         boolean logging = log && Constants.Nodes.Logging.getBoolean();
         if(logging)
@@ -561,8 +581,7 @@ public class Queried {
         } else if(isFlat()) {
             if(useInventoryDB()) {
                 if(inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null) {
-                    inventory.setBalance(name, balance);
-                    changed = true;
+                    changed = inventory.setBalance(name, balance);
                 } else if(database.hasIndex(name)) {
                     database.setArgument(name, "balance", balance);
                     changed = true;
@@ -640,8 +659,10 @@ public class Queried {
 
         HoldingsUpdate debit = new HoldingsUpdate(from, fromBalance, fromBalance - amount, amount);
         HoldingsUpdate credit = new HoldingsUpdate(to, toBalance, toEnding, amount);
-        iConomy.Server.getPluginManager().callEvent(debit);
-        iConomy.Server.getPluginManager().callEvent(credit);
+        // Прямой callEvent падал при вызове из асинхронного плагина и в
+        // утилитах без сервера; общий fire() проверяет главный поток.
+        fire(debit);
+        fire(credit);
         if (debit.isCancelled() || credit.isCancelled())
             return false;
 
@@ -710,6 +731,7 @@ public class Queried {
         for(String name: queries.keySet()) {
             double balance = (Double) queries.get(name).get("balance");
             double original = 0.0, gain = 0.0, loss = 0.0;
+            boolean applied = false;
 
             if(Constants.Nodes.Logging.getBoolean()) {
                 original = getBalance(name);
@@ -723,18 +745,21 @@ public class Queried {
                 parameters[i][1] = name.toLowerCase(Locale.US);
 
                 i++;
+                applied = true;
             } else if(useMiniDB()) {
                 if(!hasAccount(name))
                     continue;
 
                 database.setArgument(name, "balance", balance);
                 database.update();
+                applied = true;
             } else if(useInventoryDB()) {
-                if(inventory.dataExists(name))
-                    inventory.setBalance(name, balance);
-                else if(database.hasIndex(name)) {
+                if(inventory.dataExists(name)) {
+                    applied = inventory.setBalance(name, balance);
+                } else if(database.hasIndex(name)) {
                     database.setArgument(name, "balance", balance);
                     database.update();
+                    applied = true;
                 }
             } else if(useOrbDB()) {
                 if(!hasAccount(name))
@@ -742,11 +767,16 @@ public class Queried {
 
                 Player gainer = iConomy.Server.getPlayer(name);
 
-                if(gainer != null)
+                if(gainer != null) {
                     setBalanceQuietly(name, balance);
+                    applied = true;
+                }
             }
 
-            if(Constants.Nodes.Logging.getBoolean()) {
+            // Журнал должен отражать только реально применённое изменение:
+            // офлайн-OrbDB и переполненный инвентарь раньше получали запись
+            // о начислении, которого не было.
+            if(applied && Constants.Nodes.Logging.getBoolean()) {
                 if(gain < 0.0) gain = 0.0;
                 if(loss < 0.0) loss = 0.0;
 
@@ -886,14 +916,11 @@ public class Queried {
         if(!hasAccount(name))
             return -1;
 
-        if(useMiniDB())
-            return argumentInt(database.getArguments(name), "status", 0);
-
-        if (useInventoryDB())
-            return (inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null) ? 1 : miniStatus(name);
-
-        if (useOrbDB())
-            return (iConomy.Server.getPlayer(name) != null) ? 1 : miniStatus(name);
+        // Раньше InventoryDB/OrbDB возвращали 1 ("скрыт") любому существующему
+        // игроку: /money top был пуст, а /money status игнорировал сохранённый
+        // статус. Статус хранится в MiniDB для всех плоских бэкендов.
+        if(isFlat())
+            return miniStatus(name);
 
         try {
             QueryRunner run = new QueryRunner();

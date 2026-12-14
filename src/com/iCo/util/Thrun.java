@@ -49,7 +49,7 @@ public final class Thrun {
                             }
                         });
                 TASKS.add(task);
-                prune();
+                prune(plugin);
                 return;
             } catch (RuntimeException ex) {
                 Common.warn("[iCo] Планировщик Bukkit недоступен, используется daemon-поток: " + ex);
@@ -60,10 +60,26 @@ public final class Thrun {
         thread.setDaemon(true);
         FALLBACK.add(thread);
         thread.start();
-        prune();
+        prune(null);
     }
 
-    private static void prune() {
+    private static void prune(iConomy plugin) {
+        // Список BukkitTask раньше только рос: завершённые задачи висели в
+        // памяти до выключения сервера, потому что чистился лишь FALLBACK.
+        if(plugin != null && plugin.isEnabled()) {
+            synchronized (TASKS) {
+                for(int i = TASKS.size() - 1; i >= 0; i--) {
+                    try {
+                        int id = TASKS.get(i).getTaskId();
+                        org.bukkit.scheduler.BukkitScheduler scheduler =
+                                plugin.getServer().getScheduler();
+                        if(!scheduler.isCurrentlyRunning(id) && !scheduler.isQueued(id))
+                            TASKS.remove(i);
+                    } catch (RuntimeException ignored) { }
+                }
+            }
+        }
+
         synchronized (FALLBACK) {
             for(int i = FALLBACK.size() - 1; i >= 0; i--)
                 if(!FALLBACK.get(i).isAlive())

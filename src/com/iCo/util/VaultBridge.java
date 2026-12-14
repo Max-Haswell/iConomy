@@ -97,7 +97,7 @@ public final class VaultBridge {
         if(name.equals("currencyNamePlural"))
             return currency(Constants.Nodes.Major, 1, "Dollars");
         if(name.equals("currencyNameSingular"))
-            return currency(Constants.Nodes.Minor, 0, "Dollar");
+            return currency(Constants.Nodes.Major, 0, "Dollar");
         if(name.equals("fractionalDigits"))
             return Integer.valueOf(-1);
         if(name.equals("format"))
@@ -126,7 +126,9 @@ public final class VaultBridge {
         List<String> values = node.getStringList();
         if(values.isEmpty())
             return fallback;
-        return index < values.size() ? values.get(index) : values.get(0);
+        int safe = index < values.size() ? index : 0;
+        String value = values.get(safe);
+        return (value == null || value.trim().isEmpty()) ? fallback : value;
     }
 
     private static double doubleArg(Object[] args, int index) {
@@ -183,14 +185,19 @@ public final class VaultBridge {
     private static Object depositOrWithdraw(String name, Object[] args, Class<?> responseClass)
             throws Exception {
         String account = accountName(args);
-        double amount = Math.abs(amountArg(args));
+        // Math.abs() молча превращал отрицательное списание/зачисление в
+        // положительное; Vault ожидает отказ на некорректной сумме.
+        double amount = amountArg(args);
 
-        if(account == null || !validAmount(amount))
+        if(account == null || !validAmount(amount) || amount < 0.0)
             return response(responseClass, 0.0, 0.0, 1,
                     "iConomy: некорректное имя счёта или сумма");
 
         Accounts accounts = iConomy.getAccounts();
-        if(!accounts.exists(account))
+        boolean exists = accounts.exists(account);
+        if(name.equals("withdrawPlayer") && !exists)
+            return response(responseClass, 0.0, 0.0, 1, "iConomy: счёт не существует");
+        if(!exists)
             accounts.create(account);
 
         Account holder = accounts.get(account);
@@ -199,6 +206,9 @@ public final class VaultBridge {
             return response(responseClass, 0.0, balance, 1, "iConomy: недостаточно средств");
 
         double updated = name.equals("withdrawPlayer") ? balance - amount : balance + amount;
+        if(!Common.isFinite(updated))
+            return response(responseClass, 0.0, balance, 1, "iConomy: переполнение баланса");
+
         holder.getHoldings().setBalance(updated);
         return response(responseClass, amount, updated, 0, null);
     }

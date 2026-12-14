@@ -23,10 +23,10 @@
 Вызывается шагом «Generate release notes» в .github/workflows/release.yml.
 Все переменные приходят из окружения:
 
-    V       — версия без префикса, например 7.15        (обязательно)
-    TAG     — тег, например v7.15                        (обязательно)
+    V       — версия без префикса, например 7.16        (обязательно)
+    TAG     — тег, например v7.16                        (обязательно)
     SHA     — коммит релиза (по умолчанию HEAD)
-    PREV    — предыдущий тег, например v7.14 (пусто для первого релиза)
+    PREV    — предыдущий тег, например v7.15 (пусто для первого релиза)
     REPO    — owner/name (по умолчанию Max-Haswell/iConomy)
     OUTPUT  — файл результата (по умолчанию RELEASE_NOTES.md)
 """
@@ -99,6 +99,8 @@ for record in log.split(SEP_REC):
     subject = lines[0].strip() if lines else ''
     bullets = [line.strip()[2:].strip() for line in lines[1:]
                if line.strip().startswith('- ')]
+    # Пустой bullet ("- ") давал бы строку таблицы без описания.
+    bullets = [text for text in bullets if text]
     commits.append((sha.strip(), subject, bullets))
 
 if not commits:

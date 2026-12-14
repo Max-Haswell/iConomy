@@ -95,12 +95,17 @@ jobs:
               break
             fi
             MINOR="${V#7.}"
-            MINOR=$((MINOR + 1))
+            # 10# снимает восьмеричную интерпретацию чисел с ведущим нулём.
+            MINOR=$((10#${MINOR} + 1))
             V="7.${MINOR}"
           done
           [[ "${V}" =~ ^7\.[0-9]+$ ]] || { echo "::error::Не удалось подобрать свободный номер"; exit 1; }
 
           TAG="v${V}"
+          if gh release view "${TAG}" >/dev/null 2>&1 \
+             || git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Не удалось подобрать свободный номер версии"; exit 1
+          fi
           echo "version=${V}" >> "${GITHUB_OUTPUT}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "Следующий релиз: ${TAG}"

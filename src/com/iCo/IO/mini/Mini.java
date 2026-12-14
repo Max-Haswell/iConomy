@@ -117,9 +117,11 @@ public class Mini {
 
     public static void main(String[] args) {
         Mini mini = new Mini(".", "mini");
-        Arguments Row;
+        if(!mini.hasIndex("Nijikokun"))
+            mini.addIndex(new Arguments("Nijikokun"));
 
-        Double amount = mini.getArguments("Nijikokun").getDouble("money");
+        Arguments row = mini.getArguments("Nijikokun");
+        double amount = row.getValue("money") == null ? 0.0 : row.getDouble("money").doubleValue();
         mini.setArgument("Nijikokun", "money", (amount + 2), true);
 
         Common.log(mini.getArguments("Nijikokun").getDouble("money"));
@@ -157,7 +159,7 @@ public class Mini {
             if(parsed[0].contains(Dict.ARGUMENT_SPLIT) || parsed[0].isEmpty())
                 continue;
 
-            Arguments entry = new Arguments(parseIndice(parsed[0]));
+            Arguments entry = new Arguments(parseIndice(parsed[0]), this.caseSensitive);
             for(String item: parsed) {
                 if(!item.contains(Dict.ARGUMENT_SPLIT)) continue;
                 String[] map = trim(item.split(Dict.ARGUMENT_SPLIT, 2));
@@ -255,12 +257,16 @@ public class Mini {
      * @param key (<code>String</code>) Index value or name.
      */
     public synchronized void removeIndex(Object key) {
-        Arguments entry = this.Indexes.get(parseIndice(key));
-        if (entry == null)
+        String index = parseIndice(key);
+        if(this.Indexes.remove(index) == null && !this.pushedIndexes.containsKey(index))
             return;
 
-        this.Database.remove(entry.toString());
-        this.read(false);
+        // Раньше удаление перечитывало файл через Manager.remove(), но
+        // оставляло pushedIndexes и changed: ближайший update() возвращал
+        // удалённый счёт обратно. Теперь удаление идёт в памяти, а полный
+        // образ файла записывается один раз в update().
+        this.pushedIndexes.remove(index);
+        this.changed = true;
     }
 
     /**
@@ -374,9 +380,14 @@ public class Mini {
         for(Arguments entry : merged.values())
             lines.add(entry.toString());
 
-        if(!this.Database.atomicWrite(lines))
+        if(!this.Database.atomicWrite(lines)) {
+            // Не сбрасываем changed и pushedIndexes: следующая попытка должна
+            // повторить запись, а /money pay — увидеть ошибку и откатиться.
+            this.Indexes = merged;
             Common.warn("[iCo] Не удалось сохранить MiNiDB " + this.database
                     + "; изменения остаются только в памяти.");
+            throw new IllegalStateException("Не удалось сохранить MiNiDB " + this.database);
+        }
 
         this.Indexes = merged;
         this.pushedIndexes.clear();

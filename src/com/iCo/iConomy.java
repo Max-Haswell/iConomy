@@ -256,7 +256,7 @@ public class iConomy extends JavaPlugin {
 
                     // Логирование транзакций на SQL-бэкендах раньше молча
                     // отключалось: таблицы для записей просто не существовало.
-                    String txTable = table + "_transactions";
+                    String txTable = com.iCo.system.Transactions.transactionTable();
                     if(!Database.tableExists(txTable)) {
                         String txSQL = Common.resourceToString("SQL/Core/Create-Table-transactions.sql");
 

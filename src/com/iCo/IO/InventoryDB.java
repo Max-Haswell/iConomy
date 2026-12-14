@@ -17,6 +17,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -88,7 +92,8 @@ public class InventoryDB {
         return file != null && file.isFile();
     }
 
-    public void setBalance(String name, double balance) {
+    /** @return false, если баланс физически изменить не удалось. */
+    public boolean setBalance(String name, double balance) {
         Player player = iConomy.Server.getPlayer(name);
 
         if (player != null && player.isOnline()) {
@@ -99,21 +104,20 @@ public class InventoryDB {
             } catch (RuntimeException ex) {
                 Common.warn("[iCo/InvDB] не удалось разместить баланс " + balance
                         + " в инвентаре " + name + ": " + ex.getMessage());
-                return;
+                return false;
             }
 
             player.getInventory().setContents(stacks);
             player.updateInventory();
-            return;
+            return true;
         }
 
         File file = playerFile(name);
         if (file == null || !file.isFile())
-            return;
+            return false;
 
         CompoundTag root = readRoot(file, name);
-        if (root != null)
-            writeBalance(file, name, root, balance);
+        return root != null && writeBalance(file, name, root, balance);
     }
 
     public double getBalance(String name) {
@@ -213,6 +217,11 @@ public class InventoryDB {
 
         Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
         Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
+        // null == null: без этой проверки неизвестные ядру предметы считались
+        // бы основной валютой и приписывались к балансу игрока.
+        if(major == null || minor == null)
+            return Constants.Nodes.Balance.getDouble();
+
         double balance = 0.0;
 
         for (Object entry : ((ListTag) inventory).getValue()) {
@@ -232,9 +241,13 @@ public class InventoryDB {
         return balance;
     }
 
-    private void writeBalance(File file, String name, CompoundTag root, double balance) {
+    private boolean writeBalance(File file, String name, CompoundTag root, double balance) {
         Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
         Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
+        if(major == null || minor == null) {
+            Common.warn("[iCo/InvDB] материалы валюты недоступны в ядре; файл не изменён");
+            return false;
+        }
 
         ListTag inventory = null;
         Tag inventoryTag = root.getValue().get("Inventory");
@@ -290,17 +303,17 @@ public class InventoryDB {
         if (remaining > 0.0000001) {
             Common.warn("[iCo/InvDB] в инвентаре " + name + " нет места для баланса "
                     + balance + "; файл не изменён");
-            return;
+            return false;
         }
 
         // Сохраняем имя корневого тега и все остальные корневые теги
         // (ForgeData, модовые данные, EnderItems, Attributes и т.д.).
         Map<String, Tag> values = new HashMap<String, Tag>(root.getValue());
         values.put("Inventory", new ListTag("Inventory", CompoundTag.class, items));
-        writeRootAtomically(file, name, new CompoundTag(root.getName(), values));
+        return writeRootAtomically(file, name, new CompoundTag(root.getName(), values));
     }
 
-    private void writeRootAtomically(File file, String name, CompoundTag root) {
+    private boolean writeRootAtomically(File file, String name, CompoundTag root) {
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
         File backup = new File(file.getParentFile(), file.getName() + ".bak");
         NBTOutputStream out = null;
@@ -314,28 +327,41 @@ public class InventoryDB {
             if (backup.exists() && !backup.delete())
                 Common.warn("[iCo/InvDB] не удалось удалить старый backup: " + backup);
 
-            if (file.exists() && !file.renameTo(backup)) {
-                Common.warn("[iCo/InvDB] не удалось создать резервную копию " + file
-                        + "; запись отменена");
-                return;
-            }
+            // File.renameTo() не гарантирует замену на всех ФС и просто
+            // возвращает false; Files.move с REPLACE_EXISTING ведёт себя так же,
+            // как Manager.atomicWrite() для accounts.mini.
+            if (file.exists())
+                move(file.toPath(), backup.toPath());
 
-            if (!tmp.renameTo(file)) {
+            try {
+                move(tmp.toPath(), file.toPath());
+            } catch (IOException ex) {
                 if (backup.exists())
-                    backup.renameTo(file);
+                    move(backup.toPath(), file.toPath());
                 Common.warn("[iCo/InvDB] не удалось записать " + file
                         + "; исходный файл восстановлен из backup");
-                return;
+                return false;
             }
 
             backup.delete();
+            return true;
         } catch (Exception ex) {
             Common.warn("[iCo/InvDB] ошибка записи данных игрока " + name + ": " + ex);
+            return false;
         } finally {
             if (out != null)
                 try { out.close(); } catch (IOException ignored) { }
             if (tmp.exists())
                 tmp.delete();
+        }
+    }
+
+    private static void move(Path from, Path to) throws IOException {
+        try {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -412,6 +438,8 @@ public class InventoryDB {
     private void setBalance(ItemStack[] contents, double balance) {
         Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
         Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
+        if(major == null || minor == null)
+            throw new RuntimeException("материалы валюты недоступны в ядре");
 
         for (int i = 0; i < contents.length; ++i) {
             ItemStack item = contents[i];
@@ -447,6 +475,8 @@ public class InventoryDB {
         double balance = 0;
         Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
         Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
+        if(major == null || minor == null)
+            return balance;
 
         for (ItemStack item : contents)
             if (item != null)

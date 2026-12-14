@@ -96,6 +96,12 @@ public final class NBTInputStream implements Closeable {
      */
     @SuppressWarnings("unchecked")
     private Tag readTagPayload(int type, String name, int depth) throws IOException {
+        // readTag() проверяет глубину только для вложенных TAG_Compound;
+        // цепочка TAG_List рекурсирует здесь и уходила в StackOverflowError
+        // на повреждённом players/*.dat.
+        if (depth > MAX_DEPTH)
+            throw new IOException("NBT nesting is too deep: " + depth);
+
         switch (type) {
         case NBTConstants.TYPE_END:
             if (depth == 0) {

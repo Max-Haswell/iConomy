@@ -39,6 +39,7 @@ public class Parser {
         this.permissions = new LinkedHashMap<String, String>();
         this.command_list = new ArrayList<String>();
         this.mapping = new Object[]{};
+        this.found = "";
     }
 
     public String[] getCommands() {
@@ -77,7 +78,7 @@ public class Parser {
     }
 
     public Handler getHandler() {
-        if(this.found.isEmpty()) return null;
+        if(this.found == null || this.found.isEmpty()) return null;
 
         return this.handlers.get(this.found);
     }
@@ -312,6 +313,9 @@ public class Parser {
             builder.append(string[i]);
             builder.append(seperator);
         }
+
+        if(builder.length() == 0)
+            return "";
 
         builder.deleteCharAt(builder.length() - seperator.length()); // remove
         return builder.toString();

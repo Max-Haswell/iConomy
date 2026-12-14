@@ -35,7 +35,8 @@ public class Arguments {
     }
 
     private String decode(String data) {
-        return data.replace(Dict.SPACE_SPLIT, " ").trim();
+        // Отсутствующий ключ раньше давал NullPointerException внутри decode().
+        return data == null ? null : data.replace(Dict.SPACE_SPLIT, " ").trim();
     }
 
     public boolean hasKey(Object key) {
@@ -50,24 +51,32 @@ public class Arguments {
         return this.decode(this.values.get(parseKey(key)));
     }
 
+    /** Числовые геттеры сообщают об отсутствии ключа предсказуемым исключением. */
+    private String required(String key) throws NumberFormatException {
+        String value = this.getValue(key);
+        if(value == null || value.isEmpty())
+            throw new NumberFormatException("Отсутствует значение " + key);
+        return value;
+    }
+
     public Integer getInteger(String key) throws NumberFormatException {
-        return Integer.valueOf(this.getValue(key));
+        return Integer.valueOf(this.required(key));
     }
 
     public Double getDouble(String key) throws NumberFormatException {
-        return Double.valueOf(this.getValue(key));
+        return Double.valueOf(this.required(key));
     }
 
     public Long getLong(String key) throws NumberFormatException {
-        return Long.valueOf(this.getValue(key));
+        return Long.valueOf(this.required(key));
     }
 
     public Float getFloat(String key) throws NumberFormatException {
-        return Float.valueOf(this.getValue(key));
+        return Float.valueOf(this.required(key));
     }
 
     public Short getShort(String key) throws NumberFormatException {
-        return Short.valueOf(this.getValue(key));
+        return Short.valueOf(this.required(key));
     }
 
     public Boolean getBoolean(String key) {
@@ -124,7 +133,8 @@ public class Arguments {
     }
 
     public Arguments copy() {
-        Arguments copy = new Arguments(this.key);
+        // Копия должна сохранять регистр ключей оригинала.
+        Arguments copy = new Arguments(this.key, this.caseSensitive);
 
         for(String k: this.values.keySet())
             copy.values.put(k, this.values.get(k));

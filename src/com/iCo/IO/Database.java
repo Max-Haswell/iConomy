@@ -29,6 +29,9 @@ public class Database {
     private String username, password;
     /** Пул соединений для SQL-бэкендов; плоские хранилища работают напрямую с файлами. */
     private HikariDataSource pool;
+    /** Один Mini на файл: несколько экземпляров перезаписывали бы чужие правки. */
+    private Mini flatDatabase;
+    private Mini transactionDatabase;
 
     public Database(String type, String url, String username, String password) throws MissingDriver {
         this.type = type;
@@ -106,8 +109,11 @@ public class Database {
                 : DriverManager.getConnection(url, username, password);
     }
 
-    /** Закрывает пул при выключении плагина; повторный вызов безопасен. */
-    public void close() {
+    /** Закрывает пул и кэши плоских БД при выключении; повторный вызов безопасен. */
+    public synchronized void close() {
+        flatDatabase = null;
+        transactionDatabase = null;
+
         if(pool == null)
             return;
 
@@ -115,19 +121,28 @@ public class Database {
         pool = null;
     }
     
-    ResultSetHandler<Boolean> returnBoolean = new ResultSetHandler<Boolean>() {
+    /**
+     * Для tableExists() важен сам факт успешного разбора SELECT: пустая таблица
+     * существует, поэтому результат rs.next() намеренно не используется.
+     */
+    ResultSetHandler<Boolean> querySucceeded = new ResultSetHandler<Boolean>() {
         public Boolean handle(ResultSet rs) {
             try {
                 rs.next();
             } catch (SQLException ex) {
-                return false;
+                return Boolean.FALSE;
             }
-            
-            return true;
+
+            return Boolean.TRUE;
         }
     };
 
     public boolean tableExists(String table) {
+        // Имя приходит из конфигурации: до SQL его проверяет тот же whitelist,
+        // что и основную таблицу счетов.
+        if(!com.iCo.system.Queried.safeTableName(table, false).equals(table))
+            return false;
+
         boolean exists = false;
 
         try {
@@ -135,7 +150,7 @@ public class Database {
             QueryRunner run = new QueryRunner();
 
             try {
-                exists = run.query(conn, "SELECT id FROM " + table, returnBoolean);
+                exists = run.query(conn, "SELECT id FROM " + table, querySucceeded).booleanValue();
             }  finally {
                 DbUtils.close(conn);
             }
@@ -220,18 +235,24 @@ public class Database {
         }
     }
 
-    public Mini getDatabase() {
+    public synchronized Mini getDatabase() {
         if(isSQL())
             return null;
 
-        return new Mini(iConomy.directory.getPath(), "accounts.mini");
+        if(flatDatabase == null)
+            flatDatabase = new Mini(iConomy.directory.getPath(), "accounts.mini");
+        return flatDatabase;
     }
 
-    public Mini getTransactionDatabase() {
+    public synchronized Mini getTransactionDatabase() {
         if(isSQL())
             return null;
 
-        return new Mini(iConomy.directory.getPath(), "transactions.mini");
+        // Раньше каждый insert создавал новый Mini: два экземпляра читали
+        // один файл и последний перезаписывал записи первого (lost update).
+        if(transactionDatabase == null)
+            transactionDatabase = new Mini(iConomy.directory.getPath(), "transactions.mini");
+        return transactionDatabase;
     }
     
     public InventoryDB getInventoryDatabase() {

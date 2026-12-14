@@ -1,8 +1,13 @@
 package com.iCo;
 
 import com.iCo.IO.mini.Arguments;
+import com.iCo.IO.mini.Mini;
 import com.iCo.IO.mini.file.Manager;
+import com.iCo.command.Parser;
+import com.iCo.system.Transactions;
+import com.iCo.util.Common;
 import com.iCo.util.nbt.CompoundTag;
+import com.iCo.util.nbt.NBTConstants;
 import com.iCo.util.nbt.NBTInputStream;
 import com.iCo.util.nbt.NBTOutputStream;
 import com.iCo.util.nbt.StringTag;
@@ -11,6 +16,7 @@ import com.iCo.util.nbt.Tag;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -22,11 +28,14 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 /**
- * JUnit-проверки портирования v7.15. Не требуют Bukkit-сервера: тестируются
- * только чистые Java-компоненты (MiNiDB, NBT, слой совместимости LWC).
+ * JUnit-проверки портирования и третьего аудита (v7.16). Не требуют
+ * Bukkit-сервера: тестируются только чистые Java-компоненты (MiNiDB, NBT,
+ * форматирование, конфигурация, слой совместимости LWC).
  */
 public class PortingSelfTest {
 
@@ -47,6 +56,20 @@ public class PortingSelfTest {
         assertEquals("30.0", row.getValue("balance"));
         assertEquals("best player", row.getKey());
         assertTrue(row.toString().contains("balance:30.0"));
+    }
+
+    @Test
+    public void argumentsMissingKeyIsSafe() {
+        Arguments row = new Arguments("Bob");
+        assertNull(row.getValue("missing"));
+        assertNull(row.getArray("missing"));
+        assertFalse(row.getBoolean("missing"));
+        try {
+            row.getDouble("missing");
+            fail("Отсутствующий ключ должен давать NumberFormatException");
+        } catch (NumberFormatException expected) {
+            // Корректное поведение: вызывающий может подставить значение по умолчанию.
+        }
     }
 
     @Test
@@ -72,9 +95,52 @@ public class PortingSelfTest {
                 }
             }).length);
         } finally {
-            for(File file : directory.listFiles())
-                file.delete();
-            directory.delete();
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void miniRemovalIsPersistedAndDoesNotResurrect() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-mini-remove").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "accounts.mini");
+            Arguments bob = new Arguments("Bob");
+            bob.setValue("balance", 30.0);
+            Arguments ann = new Arguments("Ann");
+            ann.setValue("balance", 12.5);
+            mini.addIndex(bob);
+            mini.addIndex(ann);
+            mini.update();
+
+            mini.removeIndex("Bob");
+            mini.update();
+
+            Mini reloaded = new Mini(directory.getPath(), "accounts.mini");
+            assertFalse("Удалённый счёт вернулся из pushedIndexes", reloaded.hasIndex("bob"));
+            assertTrue(reloaded.hasIndex("ann"));
+            assertEquals(1, reloaded.getIndices().size());
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void managerReadAndDeduplicateUseUtf8() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-utf8-test").toFile();
+        try {
+            Manager manager = new Manager(directory.getPath(), "accounts.mini", true);
+            String cyrillic = "Игрок balance:30.0 status:0";
+            assertTrue(manager.atomicWrite(Arrays.asList(cyrillic, cyrillic)));
+            assertTrue(manager.read());
+            assertEquals(cyrillic, manager.getLines().get(0));
+
+            manager.removeDuplicates();
+            List<String> lines = Files.readAllLines(
+                    new File(directory, "accounts.mini").toPath(), Charset.forName("UTF-8"));
+            assertEquals(1, lines.size());
+            assertEquals(cyrillic, lines.get(0));
+        } finally {
+            cleanup(directory);
         }
     }
 
@@ -99,6 +165,37 @@ public class PortingSelfTest {
     }
 
     @Test
+    public void nbtRejectsDeeplyNestedLists() throws Exception {
+        ByteArrayOutputStream payload = new ByteArrayOutputStream();
+        payload.write(NBTConstants.TYPE_LIST);
+        payload.write(0);
+        payload.write(0); // длина имени корневого тега
+        for (int i = 0; i < 2000; i++) {
+            payload.write(NBTConstants.TYPE_LIST);
+            payload.write(0);
+            payload.write(0);
+            payload.write(0);
+            payload.write(1); // length = 1
+        }
+        payload.write(NBTConstants.TYPE_END);
+        payload.write(0);
+        payload.write(0);
+        payload.write(0);
+        payload.write(0); // length = 0
+
+        NBTInputStream in = new NBTInputStream(
+                new ByteArrayInputStream(payload.toByteArray()), false);
+        try {
+            in.readTag();
+            fail("Вложенные TAG_List приняты без ограничения глубины");
+        } catch (IOException expected) {
+            // Битый .dat отклонён до переполнения стека главного потока ядра.
+        } finally {
+            in.close();
+        }
+    }
+
+    @Test
     public void uuidMigrationScriptIsSafe() throws Exception {
         String sql = new String(Files.readAllBytes(
                 new File("src/resources/SQL/Core/Migrate-Add-UUID.sql").toPath()),
@@ -108,10 +205,71 @@ public class PortingSelfTest {
     }
 
     @Test
+    public void postgreTableIsNotQuoted() throws Exception {
+        String sql = new String(Files.readAllBytes(
+                new File("src/resources/SQL/Core/Create-Table-postgre.sql").toPath()),
+                Charset.forName("UTF-8"));
+        assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS %1s"));
+        assertFalse("Цитата в имени таблицы ломает все запросы Queried",
+                sql.contains("\"%1s\""));
+    }
+
+    @Test
     public void accountStorageContractExists() {
         assertTrue(new com.iCo.system.QueriedStorage()
                 instanceof com.iCo.system.AccountStorage);
     }
 
+    @Test
+    public void transactionTableNameIsSanitized() {
+        Constants.reset();
+        Constants.Nodes.DatabaseTable.setValue("iCo; DROP TABLE x");
+        assertEquals("iConomy_transactions", Transactions.transactionTable());
+        Constants.Nodes.DatabaseTable.setValue("iConomy");
+        assertEquals("iConomy_transactions", Transactions.transactionTable());
+        Constants.reset();
+    }
 
+    @Test
+    public void constantsResetRestoresDefaults() {
+        Constants.Nodes.Logging.setValue(Boolean.TRUE);
+        assertTrue(Constants.Nodes.Logging.getBoolean());
+        Constants.reset();
+        assertFalse(Constants.Nodes.Logging.getBoolean());
+    }
+
+    @Test
+    public void commonGuardsAmounts() {
+        assertTrue(Common.isFinite(1.5));
+        assertFalse(Common.isFinite(Double.NaN));
+        assertFalse(Common.isFinite(Double.POSITIVE_INFINITY));
+        assertEquals(0, Common.boundedTop(-5));
+        assertEquals(5, Common.boundedTop(5));
+        assertEquals(1000, Common.boundedTop(99999));
+    }
+
+    @Test
+    public void formattedHandlesTrailingDotAndNegativeMinor() {
+        Constants.reset();
+        List<String> major = Arrays.asList("Dollar", "Dollars");
+        List<String> minor = Arrays.asList("Coin", "Coins");
+        Constants.Nodes.AllowMinor.setValue(Boolean.TRUE);
+        Constants.Nodes.isSplit.setValue(Boolean.TRUE);
+        assertTrue(Common.formatted("1.", major, minor).contains("Dollar"));
+        assertEquals("-50 Coins", Common.formatted("-0.50", major, minor));
+        Constants.reset();
+    }
+
+    @Test
+    public void parserHandlerIsNullSafe() {
+        assertEquals(null, new Parser().getHandler());
+    }
+
+    private static void cleanup(File directory) {
+        File[] files = directory.listFiles();
+        if (files != null)
+            for (File file : files)
+                file.delete();
+        directory.delete();
+    }
 }

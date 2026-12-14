@@ -14,7 +14,6 @@ import org.bukkit.entity.Player;
 
 public class Holdings {
     private String name;
-    private Queried database = new Queried();
 
     public Holdings(String name) {
         this.name = name;
@@ -98,14 +97,16 @@ public class Holdings {
     private void math(double amount, double balance, double ending) {
         // Переполнение double, деление на ноль или NaN не должны попадать в БД:
         // иначе баланс становится бесконечным и ломает всю экономику сервера.
-        if (Double.isInfinite(ending) || Double.isNaN(ending)) {
+        if (!Common.isFinite(ending)) {
             Common.warn("[iCo] Операция над балансом " + name
                     + " отменена: результат не является конечным числом.");
             return;
         }
 
         HoldingsUpdate Event = new HoldingsUpdate(this.name, balance, ending, amount);
-        iConomy.Server.getPluginManager().callEvent(Event);
+        // Общий безопасный диспетчер: без сервера и вне главного потока событие
+        // пропускается, а не роняет команду NullPointerException.
+        Queried.fire(Event);
 
         if(!Event.isCancelled())
             setBalance(ending);

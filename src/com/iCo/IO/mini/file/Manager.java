@@ -2,13 +2,12 @@ package com.iCo.IO.mini.file;
 
 import com.iCo.util.Common;
 
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileNotFoundException;
-import java.io.FileReader;
-import java.io.FileWriter;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.nio.charset.Charset;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -244,7 +243,11 @@ public final class Manager {
         this.existsCreate(directory, file);
 
         try {
-            output = new BufferedWriter(new FileWriter(new File(directory, file), true));
+            // atomicWrite() пишет UTF-8; FileWriter использовал системную
+            // кодировку и портил кириллицу при дозаписи.
+            output = new BufferedWriter(new OutputStreamWriter(
+                    new FileOutputStream(new File(directory, file), true),
+                    Charset.forName("UTF-8")));
 
             try {
                 for (String append : lines) {
@@ -280,32 +283,21 @@ public final class Manager {
         StringBuilder sb = new StringBuilder();
         this.lines = new LinkedList<String>();
         this.source = "";
-        BufferedReader input;
-        String line;
 
         try {
-            input = new BufferedReader(new FileReader(new File(directory, file)));
-
-            try {
-                while ((line = input.readLine()) != null) {
-                    this.lines.add(line);
-                    sb.append(line).append('\n');
-                }
-
-                this.source = sb.toString().trim();
-
-                input.close();
-            } catch (IOException ex) {
-                this.log(Level.SEVERE, ex);
-                return false;
+            // Симметрично atomicWrite(): всегда UTF-8, а не кодировка JVM.
+            // Заодно readLine() больше не оставляет незакрытый reader при ошибке.
+            for(String line : Files.readAllLines(
+                    new File(directory, file).toPath(), Charset.forName("UTF-8"))) {
+                this.lines.add(line);
+                sb.append(line).append('\n');
             }
-
+            this.source = sb.toString().trim();
             return true;
-        } catch (FileNotFoundException ex) {
+        } catch (IOException ex) {
             this.log(Level.SEVERE, ex);
+            return false;
         }
-
-        return false;
     }
 
     public boolean write(Object data) {
@@ -400,19 +392,23 @@ public final class Manager {
         Set<String> uniqueLines = new LinkedHashSet<String>();
         this.existsCreate(directory, file);
         File input = new File(directory, file);
-        BufferedReader reader = null;
+        boolean readOk = false;
+        boolean changed = false;
 
         try {
-            reader = new BufferedReader(new FileReader(input));
-            String line;
-            while((line = reader.readLine()) != null)
-                uniqueLines.add(line);
+            for(String line : Files.readAllLines(input.toPath(), Charset.forName("UTF-8")))
+                if(!uniqueLines.add(line))
+                    changed = true;
+            readOk = true;
         } catch (IOException ex) {
             this.log(Level.SEVERE, ex);
-        } finally {
-            if(reader != null)
-                try { reader.close(); } catch (IOException ignored) { }
         }
+
+        // Раньше при ошибке чтения uniqueLines оставался пустым и файл счетов
+        // перезаписывался пустым; кроме того, файл переписывался при каждом
+        // запуске даже когда дублей не было.
+        if(!readOk || !changed)
+            return;
 
         String previousDirectory = this.directory;
         String previousFile = this.file;

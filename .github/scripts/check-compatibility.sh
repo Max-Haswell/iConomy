@@ -309,6 +309,47 @@ forbid_tree "вендорный DbUtils удалён" "src/com/iCo" "com.iCo.uti
 forbid_tree "числовые ID предметов не используются" "src/com/iCo" "getTypeId()"
 forbid_tree "общий статический шаблон не используется" "src/com/iCo" "iConomy.Template"
 
+
+log "-- Регрессии, закрытые третьим аудитом (v7.16) --"
+expect_local "отчёт третьего аудита" "AUDIT-3.md" "v7.16"
+expect_local "Vault: единственное число из Major" "src/com/iCo/util/VaultBridge.java" 'currency(Constants.Nodes.Major, 0, "Dollar")'
+expect_local "Vault: пустые названия валюты не проходят" "src/com/iCo/util/VaultBridge.java" "value.trim().isEmpty()"
+expect_local "Vault: отрицательные суммы отклонены" "src/com/iCo/util/VaultBridge.java" "amount < 0.0"
+expect_local "Vault: переполнение баланса отклонено" "src/com/iCo/util/VaultBridge.java" "Common.isFinite(updated)"
+expect_local "Vault: списание с несуществующего счёта отклонено" "src/com/iCo/util/VaultBridge.java" "iConomy: счёт не существует"
+expect_local "события Holdings идут через fire()" "src/com/iCo/system/Holdings.java" "Queried.fire(Event);"
+expect_local "перевод идёт через fire()" "src/com/iCo/system/Queried.java" "fire(debit);"
+forbid_local "Holdings не вызывает Bukkit напрямую" "src/com/iCo/system/Holdings.java" "getPluginManager().callEvent"
+expect_local "единая проверка конечных сумм" "src/com/iCo/util/Common.java" "public static boolean isFinite(double"
+expect_local "setBalance отклоняет NaN/Infinity" "src/com/iCo/system/Queried.java" "!Common.isFinite(balance)"
+expect_local "LIMIT /money top ограничен" "src/com/iCo/system/Queried.java" "Common.boundedTop(amount)"
+expect_local "статус плоских БД читается из MiniDB" "src/com/iCo/system/Queried.java" "return miniStatus(name);"
+expect_local "журнал процентов только по факту" "src/com/iCo/system/Queried.java" "if(applied && Constants.Nodes.Logging.getBoolean())"
+expect_local "удаление MiniDB не воскрешает счёт" "src/com/iCo/IO/mini/Mini.java" "this.pushedIndexes.remove(index);"
+expect_local "ошибка записи MiniDB не теряется" "src/com/iCo/IO/mini/Mini.java" "throw new IllegalStateException"
+expect_local "MiNiDB читает UTF-8" "src/com/iCo/IO/mini/file/Manager.java" "Files.readAllLines("
+expect_local "дедупликация не стирает файл" "src/com/iCo/IO/mini/file/Manager.java" "if(!readOk || !changed)"
+expect_local "плоские хранилища кешируются" "src/com/iCo/IO/Database.java" "private Mini flatDatabase;"
+expect_local "tableExists валидирует имя" "src/com/iCo/IO/Database.java" "Queried.safeTableName(table, false)"
+expect_local "имя таблицы журнала безопасно" "src/com/iCo/system/Transactions.java" "Queried.safeTableName("
+expect_local "схема PostgreSQL без кавычек" "src/resources/SQL/Core/Create-Table-postgre.sql" "CREATE TABLE IF NOT EXISTS %1s"
+forbid_local "PostgreSQL не цитирует имя таблицы" "src/resources/SQL/Core/Create-Table-postgre.sql" '"%1s"'
+expect_local "конфиг сбрасывается к умолчаниям" "src/com/iCo/Constants.java" "public static void reset()"
+expect_local "глубина проверяется и для TAG_List" "src/com/iCo/util/nbt/NBTInputStream.java" "цепочка TAG_List"
+expect_local "InventoryDB не считает null валютой" "src/com/iCo/IO/InventoryDB.java" "major == null || minor == null"
+expect_local "запись .dat через Files.move" "src/com/iCo/IO/InventoryDB.java" "StandardCopyOption.ATOMIC_MOVE"
+expect_local "InventoryDB сообщает о неудачной записи" "src/com/iCo/IO/InventoryDB.java" "public boolean setBalance(String name"
+expect_local "шаблон сохраняется только при изменениях" "src/com/iCo/util/Template.java" "if(changed)"
+expect_local "форматтер не падает на 1." "src/com/iCo/util/Common.java" 'split("\\.", 2)'
+expect_local "знак дробной суммы сохранён" "src/com/iCo/util/Common.java" 'famount.startsWith("-")'
+expect_local "парсер инициализирует found" "src/com/iCo/command/Parser.java" 'this.found = "";'
+expect_local "Arguments не падает на отсутствующем ключе" "src/com/iCo/IO/mini/Arguments.java" "return data == null ? null"
+expect_local "проценты не пишут бесконечность" "src/com/iCo/system/Interest.java" "!Common.isFinite(balance + amount)"
+expect_local "Thrun чистит завершённые задачи" "src/com/iCo/util/Thrun.java" "isCurrentlyRunning"
+expect_local "пустые bullets не попадают в notes" ".github/scripts/release-notes.py" "bullets = [text for text in bullets if text]"
+expect_local "CI проверяет свободный номер" ".github/workflows/release.yml" "Не удалось подобрать свободный номер версии"
+expect_local "версия без восьмеричных чисел" ".github/workflows/release.yml" '10#${MINOR}'
+
 log ""
 log "Итог: дрейф контракта = ${FAILURES}, предупреждений = ${WARNINGS}."
 if [[ "${FAILURES}" -gt 0 ]]; then

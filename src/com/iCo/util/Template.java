@@ -38,18 +38,24 @@ public class Template {
     }
 
     public void update(LinkedHashMap<String, String> nodes) throws IOException {
-        if(!nodes.isEmpty()) {
-            for(String node : nodes.keySet()) {
-                // Добавляем только отсутствующие узлы. Раньше любая правка
-                // администратора в top.* перезаписывалась при каждом старте ядра.
-                if(!this.tpl.contains(node)) {
-                    Common.log(" Updating Template Node [" + node + "] due to missing node.");
-                    this.tpl.set(node, nodes.get(node));
-                }
-            }
+        if(nodes.isEmpty())
+            return;
 
-            this.tpl.save(this.tplFile);
+        boolean changed = false;
+        for(String node : nodes.keySet()) {
+            // Добавляем только отсутствующие узлы. Раньше любая правка
+            // администратора в top.* перезаписывалась при каждом старте ядра.
+            if(!this.tpl.contains(node)) {
+                Common.log(" Updating Template Node [" + node + "] due to missing node.");
+                this.tpl.set(node, nodes.get(node));
+                changed = true;
+            }
         }
+
+        // Без новых узлов сохранять нечего: повторная запись YAML стирала
+        // комментарии и форматирование, внесённые администратором вручную.
+        if(changed)
+            this.tpl.save(this.tplFile);
     }
 
     public String raw(String key) {

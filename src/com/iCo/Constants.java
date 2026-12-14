@@ -55,10 +55,13 @@ public class Constants {
 
         String node;
         Object value;
+        /** Значение по умолчанию: /reload не должен сохранять удалённые ключи. */
+        final Object defaultValue;
 
         private Nodes(String node, Object value) {
             this.node = node;
             this.value = value;
+            this.defaultValue = value;
         }
 
         public String getNode() {
@@ -136,7 +139,16 @@ public class Constants {
         }
     }
 
+    /** Возвращает все узлы к значениям по умолчанию (используется при /reload). */
+    public static void reset() {
+        for(Nodes n : Nodes.values())
+            n.setValue(n.defaultValue);
+    }
+
     public static void load(File configuration) {
+        // Enum статический: без сброса ключ, удалённый из Config.yml, продолжал
+        // жить со старым значением после /reload.
+        reset();
         FileConfiguration config = YamlConfiguration.loadConfiguration(configuration);
 
         for(Nodes n: Nodes.values())

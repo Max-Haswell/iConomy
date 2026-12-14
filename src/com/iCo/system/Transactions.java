@@ -51,9 +51,18 @@ public class Transactions {
         insertSql(data);
     }
 
+    /**
+     * Имя таблицы журнала согласовано с основной таблицей счетов: оба имени
+     * проходят один whitelist. Раньше журнал брал сырое значение из конфига.
+     */
+    public static String transactionTable() {
+        return Queried.safeTableName(
+                Constants.Nodes.DatabaseTable.toString(), false) + "_transactions";
+    }
+
     /** Запись транзакции в SQL-бэкенд (раньше логирование молча пропадало). */
     private static void insertSql(Transaction data) {
-        String table = Constants.Nodes.DatabaseTable.toString() + "_transactions";
+        String table = transactionTable();
         String sql = "INSERT INTO " + table
                 + " (id, event_time, where_name, from_name, to_name,"
                 + " from_balance, to_balance, gain, loss, set_balance)"

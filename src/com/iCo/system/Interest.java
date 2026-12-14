@@ -66,18 +66,23 @@ public class Interest implements Runnable {
 
             LinkedHashMap<String, Object> data = new LinkedHashMap<String, Object>();
 
-            if(percentage != 0.0) {
-                amount = Double.valueOf(DecimalFormat.format((percentage * balance) / 100));
-            } else {
-                // Раньше одно случайное значение начислялось всем игрокам подряд.
-                try {
+            try {
+                if(percentage != 0.0) {
+                    amount = Double.valueOf(DecimalFormat.format((percentage * balance) / 100));
+                } else {
+                    // Раньше одно случайное значение начислялось всем игрокам подряд.
                     amount = (min != max)
                             ? Double.valueOf(DecimalFormat.format(Math.random() * (max - min) + min))
                             : max;
-                } catch (NumberFormatException e) {
-                    amount = max;
                 }
+            } catch (NumberFormatException e) {
+                continue;
             }
+
+            // Ошибочный процент/диапазон не должен записать NaN или
+            // бесконечность ни в баланс, ни в журнал транзакций.
+            if(!Common.isFinite(amount) || !Common.isFinite(balance + amount))
+                continue;
 
             data.put("original", balance);
             data.put("balance", (balance + amount));
