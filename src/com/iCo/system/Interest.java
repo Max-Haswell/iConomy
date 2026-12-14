@@ -49,18 +49,6 @@ public class Interest implements Runnable {
         String table = Constants.Nodes.DatabaseTable.toString();
         String query = "UPDATE " + table + " SET balance = ? WHERE username = ?";
 
-        if(percentage == 0.0){
-            try {
-                if(min != max)
-                    amount = Double.valueOf(DecimalFormat.format(Math.random() * (max - min) + (min)));
-                else {
-                    amount = max;
-                }
-            } catch (NumberFormatException e) {
-                amount = max;
-            }
-        }
-
         for(String name: players) {
             if(!Accounts.exists(name))
                 continue;
@@ -77,8 +65,18 @@ public class Interest implements Runnable {
 
             LinkedHashMap<String, Object> data = new LinkedHashMap<String, Object>();
 
-            if(percentage != 0.0)
-                amount = Double.valueOf(DecimalFormat.format((percentage * balance)/100));
+            if(percentage != 0.0) {
+                amount = Double.valueOf(DecimalFormat.format((percentage * balance) / 100));
+            } else {
+                // Раньше одно случайное значение начислялось всем игрокам подряд.
+                try {
+                    amount = (min != max)
+                            ? Double.valueOf(DecimalFormat.format(Math.random() * (max - min) + min))
+                            : max;
+                } catch (NumberFormatException e) {
+                    amount = max;
+                }
+            }
 
             data.put("original", balance);
             data.put("balance", (balance + amount));

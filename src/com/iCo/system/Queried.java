@@ -7,6 +7,7 @@ import com.iCo.IO.mini.Arguments;
 import com.iCo.IO.mini.Mini;
 import com.iCo.util.Thrun;
 import com.iCo.util.Common;
+import com.iCo.system.events.HoldingsUpdate;
 
 import com.iCo.util.org.apache.commons.dbutils.DbUtils;
 import com.iCo.util.org.apache.commons.dbutils.QueryRunner;
@@ -22,6 +23,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 
 import org.bukkit.entity.Player;
 
@@ -37,7 +39,7 @@ public class Queried {
     static ResultSetHandler<String> returnName = new ResultSetHandler<String>() {
         public String handle(ResultSet rs) throws SQLException {
             if(rs.next())
-                return rs.getString("name");
+                return rs.getString("username");
 
             return null;
         }
@@ -236,7 +238,7 @@ public class Queried {
 
             try{
                 String t = Constants.Nodes.DatabaseTable.toString();
-                Integer amount = run.update(c, "INSERT INTO " + t + "(username, balance, status) values (?, ?, ?)", name.toLowerCase(), balance, status);
+                Integer amount = run.update(c, "INSERT INTO " + t + "(username, balance, status) values (?, ?, ?)", name.toLowerCase(Locale.US), balance, status);
 
                 if(amount > 0)
                     created = true;
@@ -249,7 +251,7 @@ public class Queried {
             Common.warn("[iCo] Database Error: " + ex);
         }
 
-        return false;
+        return created;
     }
 
     static boolean removeAccount(String name) {
@@ -272,7 +274,7 @@ public class Queried {
 
             try{
                 String t = Constants.Nodes.DatabaseTable.toString();
-                Integer amount = run.update(c, "DELETE FROM " + t + " WHERE username=?", name.toLowerCase());
+                Integer amount = run.update(c, "DELETE FROM " + t + " WHERE username=?", name.toLowerCase(Locale.US));
 
                 if(amount > 0)
                     removed = true;
@@ -309,7 +311,7 @@ public class Queried {
 
             try {
                 String t = Constants.Nodes.DatabaseTable.toString();
-                exists = run.query(c, "SELECT id FROM " + t + " WHERE username=?", returnBoolean, name.toLowerCase());
+                exists = run.query(c, "SELECT id FROM " + t + " WHERE username=?", returnBoolean, name.toLowerCase(Locale.US));
             } catch (SQLException ex) {
                 Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
@@ -333,12 +335,17 @@ public class Queried {
                 if(inventory.dataExists(name))
                     return inventory.getBalance(name);
 
-            if(useOrbDB())
-                if(iConomy.Server.getPlayer(name) != null)
-                    return iConomy.Server.getPlayer(name).getTotalExperience();
+            if(useOrbDB()) {
+                Player player = iConomy.Server.getPlayer(name);
+                if(player != null)
+                    return player.getTotalExperience();
+            }
 
-            if(database.hasIndex(name))
-                return database.getArguments(name).getDouble("balance");
+            if(database.hasIndex(name)) {
+                Arguments entry = database.getArguments(name);
+                if (entry != null && entry.hasKey("balance"))
+                    return entry.getDouble("balance");
+            }
 
             return balance;
         }
@@ -349,7 +356,9 @@ public class Queried {
 
             try{
                 String t = Constants.Nodes.DatabaseTable.toString();
-                balance = run.query(c, "SELECT balance FROM " + t + " WHERE username=?", returnBalance, name.toLowerCase());
+                Double found = run.query(c, "SELECT balance FROM " + t + " WHERE username=?", returnBalance, name.toLowerCase(Locale.US));
+                if (found != null)
+                    balance = found.doubleValue();
             } catch (SQLException ex) {
                 Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
@@ -402,23 +411,15 @@ public class Queried {
             if (useOrbDB()) {
                 Player gainer = iConomy.Server.getPlayer(name);
 
-                if(gainer != null)
-                    if(balance < gainer.getTotalExperience()) {
-                        int amount = (int)(gainer.getTotalExperience() - balance);
-                        for(int i = 0; i < amount; i++) {
-                            if(gainer.getExp() > 0)
-                                gainer.setExp(gainer.getExp() - 1);
-                            else if(gainer.getTotalExperience() > 0)
-                                gainer.setTotalExperience(gainer.getTotalExperience() - 1);
-                            else
-                                break;
-                        }
-                    } else {
-                        int amount = (int)(balance - gainer.getTotalExperience());
-
-                        for(int i = 0; i < amount; i++)
-                            gainer.setExp(gainer.getExp() + 1);
-                    }
+                if(gainer != null) {
+                    // Раньше разница баланса отрабатывалась по одному очку
+                    // за итерацию (миллионы итераций = зависший сервер) и
+                    // портила шкалу опыта: setExp() принимает 0..1, а не 1..N.
+                    long rounded = Math.round(Math.max(0.0, balance));
+                    int total = (int) Math.min(rounded, (long) Integer.MAX_VALUE);
+                    gainer.setTotalExperience(total);
+                    gainer.setExp(0);
+                }
 
                 return;
             }
@@ -438,7 +439,7 @@ public class Queried {
 
             try{
                 String t = Constants.Nodes.DatabaseTable.toString();
-                int update = run.update(c, "UPDATE " + t + " SET balance=? WHERE username=?", balance, name.toLowerCase());
+                int update = run.update(c, "UPDATE " + t + " SET balance=? WHERE username=?", balance, name.toLowerCase(Locale.US));
             } catch (SQLException ex) {
                 Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
@@ -446,6 +447,92 @@ public class Queried {
             }
         } catch (SQLException ex) {
             Common.warn("[iCo] Database Error: " + ex);
+        }
+    }
+
+    /**
+     * Атомарный перевод между счетами для /money pay. Раньше списание и
+     * зачисление были двумя независимыми запросами: при сбое второго деньги
+     * исчезали из экономики. События HoldingsUpdate сохранены — сторонние
+     * плагины по-прежнему могут отменить операцию.
+     */
+    public static boolean transfer(String from, String to, double amount) {
+        if (from == null || to == null || from.equalsIgnoreCase(to))
+            return false;
+        if (Double.isInfinite(amount) || Double.isNaN(amount) || amount <= 0.0)
+            return false;
+        if (!hasAccount(from) || !hasAccount(to))
+            return false;
+
+        double fromBalance = getBalance(from);
+        if (fromBalance < amount)
+            return false;
+
+        double toBalance = getBalance(to);
+        double toEnding = toBalance + amount;
+        if (Double.isInfinite(toEnding) || Double.isNaN(toEnding))
+            return false;
+
+        HoldingsUpdate debit = new HoldingsUpdate(from, fromBalance, fromBalance - amount, amount);
+        HoldingsUpdate credit = new HoldingsUpdate(to, toBalance, toEnding, amount);
+        iConomy.Server.getPluginManager().callEvent(debit);
+        iConomy.Server.getPluginManager().callEvent(credit);
+        if (debit.isCancelled() || credit.isCancelled())
+            return false;
+
+        if (useMiniDB() || useInventoryDB() || useOrbDB()) {
+            try {
+                setBalance(from, fromBalance - amount);
+                setBalance(to, toEnding);
+                return true;
+            } catch (RuntimeException ex) {
+                // Откат обоих балансов: частичный перевод недопустим.
+                setBalance(from, fromBalance);
+                setBalance(to, toBalance);
+                Common.warn("[iCo] Перевод отменён, балансы восстановлены: " + ex);
+                return false;
+            }
+        }
+
+        Connection c = null;
+        boolean autocommit = true;
+        try {
+            c = iConomy.Database.getConnection();
+            autocommit = c.getAutoCommit();
+            c.setAutoCommit(false);
+
+            QueryRunner run = new QueryRunner();
+            String t = Constants.Nodes.DatabaseTable.toString();
+            int debited = run.update(c, "UPDATE " + t
+                    + " SET balance = balance - ? WHERE username = ? AND balance >= ?",
+                    amount, from.toLowerCase(Locale.US), amount);
+            if (debited != 1) {
+                c.rollback();
+                return false;
+            }
+
+            int credited = run.update(c, "UPDATE " + t
+                    + " SET balance = balance + ? WHERE username = ?",
+                    amount, to.toLowerCase(Locale.US));
+            if (credited != 1) {
+                c.rollback();
+                return false;
+            }
+
+            c.commit();
+            return true;
+        } catch (SQLException ex) {
+            Common.warn("[iCo] Ошибка перевода средств: " + ex);
+            if (c != null)
+                try { c.rollback(); } catch (SQLException ignored) { }
+            return false;
+        } finally {
+            if (c != null) {
+                try { c.setAutoCommit(autocommit); } catch (SQLException ignored) { }
+                try { DbUtils.close(c); } catch (SQLException ex) {
+                    Common.warn("[iCo] Не удалось закрыть соединение: " + ex);
+                }
+            }
         }
     }
 
@@ -466,7 +553,7 @@ public class Queried {
             // We are using a query for MySQL
             if(!useInventoryDB() && !useMiniDB() && !useOrbDB()) {
                 parameters[i][0] = balance;
-                parameters[i][1] = name;
+                parameters[i][1] = name.toLowerCase(Locale.US);
 
                 i++;
             } else if(useMiniDB()) {
@@ -547,8 +634,10 @@ public class Queried {
 
             if (useOrbDB())
                 for(Player p: Common.onlinePlayers())
-                    if(p.getExp() == Constants.Nodes.Balance.getDouble())
+                    if(p.getTotalExperience() == Constants.Nodes.Balance.getDouble()) {
+                        p.setTotalExperience(0);
                         p.setExp(0);
+                    }
 
             return;
         }
@@ -587,8 +676,10 @@ public class Queried {
                         inventory.setBalance(p.getName(), 0);
 
             if (useOrbDB())
-                for(Player p: Common.onlinePlayers())
+                for(Player p: Common.onlinePlayers()) {
+                    p.setTotalExperience(0);
                     p.setExp(0);
+                }
 
             return;
         }
@@ -601,7 +692,9 @@ public class Queried {
 
                     try {
                         String t = Constants.Nodes.DatabaseTable.toString();
-                        Integer amount = run.update(c, "TRUNCATE TABLE " + t);
+                        // DELETE FROM поддерживают H2, SQLite, MySQL и PostgreSQL;
+                        // команда очистки таблицы в SQLite отсутствует и ломала /money empty.
+                        run.update(c, "DELETE FROM " + t);
                     } catch (SQLException ex) {
                         Common.warn("[iCo] Error issueing SQL query: " + ex);
                     } finally {
@@ -620,8 +713,10 @@ public class Queried {
         if(!hasAccount(name))
             return -1;
 
-        if(useMiniDB()) 
-            return database.getArguments(name).getInteger("status");
+        if(useMiniDB()) {
+            Arguments entry = database.getArguments(name);
+            return (entry != null && entry.hasKey("status")) ? entry.getInteger("status") : 0;
+        }
 
         if (useInventoryDB()) 
             return (inventory.dataExists(name)) ? 1 : (database.hasIndex(name)) ? database.getArguments(name).getInteger("status") : 0;
@@ -635,7 +730,9 @@ public class Queried {
 
             try{
                 String t = Constants.Nodes.DatabaseTable.toString();
-                status = run.query(c, "SELECT status FROM " + t + " WHERE username=?", returnStatus, name.toLowerCase());
+                Integer found = run.query(c, "SELECT status FROM " + t + " WHERE username=?", returnStatus, name.toLowerCase(Locale.US));
+                if (found != null)
+                    status = found.intValue();
             } catch (SQLException ex) {
                 Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
@@ -674,7 +771,7 @@ public class Queried {
 
             try{
                 String t = Constants.Nodes.DatabaseTable.toString();
-                int update = run.update(c, "UPDATE " + t + " SET status=? WHERE username=?", status, name.toLowerCase());
+                int update = run.update(c, "UPDATE " + t + " SET status=? WHERE username=?", status, name.toLowerCase(Locale.US));
             } catch (SQLException ex) {
                 Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {

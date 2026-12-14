@@ -11,6 +11,7 @@ import com.iCo.util.nbt.Tag;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -71,7 +72,30 @@ public final class NBTSelfTest {
         check(((ByteTag) savedItem.getValue().get("Slot")).getValue() == 100,
                 "слот брони потерян");
 
-        System.out.println("NBT round-trip OK: Forge-теги и NBT предметов сохранены");
+        // Битый players/*.dat должен приводить к IOException, а не к
+        // NegativeArraySizeException / OutOfMemoryError на главном потоке ядра.
+        expectIOException(new byte[] { 7, 0, 0, -1, -1, -1, -1 },
+                "отрицательная длина TAG_Byte_Array");
+        expectIOException(new byte[] { 7, 0, 0, 127, -1, -1, -1 },
+                "огромная длина TAG_Byte_Array");
+        expectIOException(new byte[] { 8, 0, 0, -128, 0 },
+                "знаковая длина TAG_String");
+        expectIOException(new byte[] { 99, 0, 0 },
+                "неизвестный тип тега");
+
+        System.out.println("NBT round-trip OK: Forge-теги и NBT предметов сохранены; битые данные отклонены");
+    }
+
+    private static void expectIOException(byte[] payload, String message) throws Exception {
+        NBTInputStream in = new NBTInputStream(new ByteArrayInputStream(payload), false);
+        try {
+            in.readTag();
+            throw new AssertionError("Битые NBT приняты без ошибки: " + message);
+        } catch (IOException expected) {
+            // Корректное поведение: файл отклонён, сервер не упал.
+        } finally {
+            in.close();
+        }
     }
 
     private static void check(boolean condition, String message) {

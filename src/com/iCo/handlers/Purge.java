@@ -33,6 +33,6 @@ public class Purge extends Handler {
         template.set(Template.Node.ACCOUNTS_PURGE);
         Messaging.send(sender, tag + template.parse());
 
-        return false;
+        return true;
     }
 }

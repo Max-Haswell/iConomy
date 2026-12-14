@@ -46,6 +46,6 @@ public class Help extends Handler {
             Messaging.send(sender, String.format("   %1$s `Y-`y %2$s", command, description));
         }
 
-        return false;
+        return true;
     }
 }

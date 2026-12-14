@@ -37,14 +37,7 @@ public class Take extends Handler {
         if(arguments.get("amount").getStringValue().equals("empty"))
             throw new InvalidUsage("Missing amount parameter: /money take <name> <amount>");
 
-        try {
-            amount = arguments.get("amount").getDoubleValue();
-        } catch(NumberFormatException e) {
-            throw new InvalidUsage("Invalid amount parameter, must be double.");
-        }
-
-        if(Double.isInfinite(amount) || Double.isNaN(amount))
-            throw new InvalidUsage("Invalid amount parameter, must be double.");
+        amount = positiveAmount(arguments.get("amount"), false);
 
         if(!Accounts.exists(name)) {
             template.set(Template.Node.ERROR_ACCOUNT);
@@ -62,6 +55,6 @@ public class Take extends Handler {
         template.add("amount", iConomy.format(amount));
 
         Messaging.send(sender, tag + template.parse());
-        return false;
+        return true;
     }
 }

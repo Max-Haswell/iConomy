@@ -45,7 +45,7 @@ public class Money extends Handler {
 
             Account account = new Account(player.getName());
             account.getHoldings().showBalance(null);
-            return false;
+            return true;
         }
 
         if(!hasPermissions(sender, "money+"))
@@ -61,6 +61,6 @@ public class Money extends Handler {
 
         Account account = new Account(name);
         account.getHoldings().showBalance(sender);
-        return false;
+        return true;
     }
 }

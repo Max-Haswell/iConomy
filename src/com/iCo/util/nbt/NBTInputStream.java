@@ -21,6 +21,10 @@ import java.util.zip.GZIPInputStream;
  */
 public final class NBTInputStream implements Closeable {
 
+    /** Защита от битых/поддельных .dat: без лимитов чтение уходило в OOM или StackOverflowError. */
+    private static final int MAX_DEPTH = 512;
+    private static final int MAX_ARRAY_LENGTH = 1 << 24;
+
     /**
      * The data input stream.
      */
@@ -64,11 +68,14 @@ public final class NBTInputStream implements Closeable {
      * @throws IOException if an I/O error occurs.
      */
     private Tag readTag(int depth) throws IOException {
+        if (depth > MAX_DEPTH)
+            throw new IOException("NBT nesting is too deep: " + depth);
+
         int type = is.readByte() & 0xFF;
 
         String name;
         if (type != NBTConstants.TYPE_END) {
-            int nameLength = is.readShort() & 0xFFFF;
+            int nameLength = checkedLength(is.readShort() & 0xFFFF);
             byte[] nameBytes = new byte[nameLength];
             is.readFully(nameBytes);
             name = new String(nameBytes, NBTConstants.CHARSET);
@@ -116,34 +123,35 @@ public final class NBTInputStream implements Closeable {
             return new DoubleTag(name, is.readDouble());
 
         case NBTConstants.TYPE_BYTE_ARRAY:
-            int length = is.readInt();
+            int length = checkedLength(is.readInt());
             byte[] bytes = new byte[length];
             is.readFully(bytes);
             return new ByteArrayTag(name, bytes);
 
         case NBTConstants.TYPE_STRING:
-            length = is.readShort();
+            // Длина строки беззнаковая: знаковый short давал NegativeArraySizeException.
+            length = checkedLength(is.readShort() & 0xFFFF);
             bytes = new byte[length];
             is.readFully(bytes);
             return new StringTag(name, new String(bytes, NBTConstants.CHARSET));
 
         case NBTConstants.TYPE_INT_ARRAY:
-            int intLength = is.readInt();
+            int intLength = checkedLength(is.readInt());
             int[] ints = new int[intLength];
             for (int i = 0; i < intLength; i++)
                 ints[i] = is.readInt();
             return new IntArrayTag(name, ints);
 
         case NBTConstants.TYPE_LONG_ARRAY:
-            int longLength = is.readInt();
+            int longLength = checkedLength(is.readInt());
             long[] longs = new long[longLength];
             for (int i = 0; i < longLength; i++)
                 longs[i] = is.readLong();
             return new LongArrayTag(name, longs);
 
         case NBTConstants.TYPE_LIST:
-            int childType = is.readByte();
-            length = is.readInt();
+            int childType = is.readByte() & 0xFF;
+            length = checkedLength(is.readInt());
 
             Class<? extends Tag> clazz;
             try {
@@ -182,6 +190,12 @@ public final class NBTInputStream implements Closeable {
         default:
             throw new IOException("Invalid tag type: " + type + ".");
         }
+    }
+
+    private static int checkedLength(int length) throws IOException {
+        if (length < 0 || length > MAX_ARRAY_LENGTH)
+            throw new IOException("Invalid NBT payload length: " + length);
+        return length;
     }
 
     @Override

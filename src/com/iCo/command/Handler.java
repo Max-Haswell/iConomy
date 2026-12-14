@@ -32,6 +32,28 @@ public abstract class Handler {
         return plugin.hasPermissions(sender, command);
     }
 
+    /**
+     * Сумма команды: только конечное положительное число. Раньше отрицательное
+     * значение инвертировало операцию: `/money give -100` снимало деньги,
+     * `/money take -100` выдавало их, а `/money set -100` создавало долг.
+     *
+     * @param allowZero разрешить ноль (для `/money set`)
+     */
+    protected static double positiveAmount(Parser.Argument argument, boolean allowZero) throws InvalidUsage {
+        double amount;
+        try {
+            amount = argument.getDoubleValue().doubleValue();
+        } catch (NumberFormatException ex) {
+            throw new InvalidUsage("Invalid <white>amount<rose>, must be double.");
+        }
+
+        if (Double.isInfinite(amount) || Double.isNaN(amount)
+                || (allowZero ? amount < 0.0 : amount <= 0.0))
+            throw new InvalidUsage("Invalid <white>amount<rose>, must be a positive number.");
+
+        return amount;
+    }
+
     protected static Player getPlayer(CommandSender sender, String[] args, int index) {
         if (args.length > index) {
             List<Player> players = sender.getServer().matchPlayer(args[index]);

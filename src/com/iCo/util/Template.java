@@ -147,6 +147,7 @@ public class Template {
         ERROR_ACCOUNT("error.account"),
         ERROR_FUNDS("error.funds"),
         ERROR_CREATE("error.create"),
+        ERROR_REMOVE("error.remove"),
         ;
 
         private String key;

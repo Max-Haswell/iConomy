@@ -49,6 +49,6 @@ public class Create extends Handler {
         template.set(Template.Node.ACCOUNTS_CREATE);
         template.add("name", name);
         Messaging.send(sender, tag + template.parse());
-        return false;
+        return true;
     }
 }

@@ -40,7 +40,7 @@ public class Remove extends Handler {
         }
 
         if(!Accounts.remove(name)) {
-            template.set(Template.Node.ERROR_CREATE);
+            template.set(Template.Node.ERROR_REMOVE);
             template.add("name", name);
             Messaging.send(sender, tag + template.parse());
             return false;
@@ -49,6 +49,6 @@ public class Remove extends Handler {
         template.set(Template.Node.ACCOUNTS_REMOVE);
         template.add("name", name);
         Messaging.send(sender, tag + template.parse());
-        return false;
+        return true;
     }
 }

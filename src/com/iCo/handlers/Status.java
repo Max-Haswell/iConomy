@@ -65,7 +65,13 @@ public class Status extends Handler {
             if(!hasPermissions(sender, "status+"))
                 throw new InvalidUsage("You do not have permission to do that.");
 
-            int status = arguments.get("status").getIntegerValue();
+            int status;
+            try {
+                status = arguments.get("status").getIntegerValue().intValue();
+            } catch (NumberFormatException ex) {
+                // Раньше /money status <игрок> abc ронял команду stack trace'ом.
+                throw new InvalidUsage("Invalid <white>status<rose>, must be integer.");
+            }
             account.setStatus(status);
 
             template.set(Template.Node.ACCOUNTS_STATUS);
@@ -73,6 +79,6 @@ public class Status extends Handler {
             Messaging.send(sender, tag + template.parse());
         }
 
-        return false;
+        return true;
     }
 }

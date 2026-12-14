@@ -39,6 +39,6 @@ public class Top extends Handler {
             Messaging.send(sender, template.parse());
         }
 
-        return false;
+        return true;
     }
 }

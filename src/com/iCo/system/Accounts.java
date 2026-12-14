@@ -37,11 +37,15 @@ public class Accounts {
     }
 
     public boolean remove(String... name) {
-        Boolean success = false;
+        // Раньше success перезаписывался на каждом имени и возвращался только
+        // результат последнего: неудачи первых счетов скрывались от вызывающего.
+        if(name == null || name.length == 0)
+            return false;
 
+        boolean success = true;
         for(String n: name)
-            if(Queried.hasAccount(n))
-                success = Queried.removeAccount(n);
+            if(!Queried.hasAccount(n) || !Queried.removeAccount(n))
+                success = false;
 
         return success;
     }

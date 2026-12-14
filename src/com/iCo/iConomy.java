@@ -113,54 +113,54 @@ public class iConomy extends JavaPlugin {
 
             // Setup Commands
             Commands.add("/money +name", new Money(this));
-            Commands.setPermission("money", "iCo.holdings");
-            Commands.setPermission("money+", "iCo.holdings.others");
+            Commands.setPermission("money", "iConomy.holdings");
+            Commands.setPermission("money+", "iConomy.holdings.others");
             Commands.setHelp("money", new String[] { "", "Check your balance." });
             Commands.setHelp("money+", new String[] { " [name]", "Check others balance." });
 
             Commands.add("/money -h|?|help +command", new Help(this));
-            Commands.setPermission("help", "iCo.help");
+            Commands.setPermission("help", "iConomy.help");
             Commands.setHelp("help", new String[] { " (command)", "For Help & Information." });
 
             Commands.add("/money -t|top", new Top(this));
-            Commands.setPermission("top", "iCo.top");
+            Commands.setPermission("top", "iConomy.top");
             Commands.setHelp("top", new String[] { "", "View top economical accounts." });
 
             Commands.add("/money -p|pay +name +amount:empty", new Payment(this));
-            Commands.setPermission("pay", "iCo.payment");
+            Commands.setPermission("pay", "iConomy.payment");
             Commands.setHelp("pay", new String[] { " [name] [amount]", "Send money to others." });
 
             Commands.add("/money -c|create +name", new Create(this));
-            Commands.setPermission("create", "iCo.accounts.create");
+            Commands.setPermission("create", "iConomy.accounts.create");
             Commands.setHelp("create", new String[] { " [name]", "Create an account." });
 
             Commands.add("/money -r|remove +name", new Remove(this));
-            Commands.setPermission("remove", "iCo.accounts.remove");
+            Commands.setPermission("remove", "iConomy.accounts.remove");
             Commands.setHelp("remove", new String[] { " [name]", "Remove an account." });
 
             Commands.add("/money -g|give +name +amount:empty", new Give(this));
-            Commands.setPermission("give", "iCo.accounts.give");
+            Commands.setPermission("give", "iConomy.accounts.give");
             Commands.setHelp("give", new String[] { " [name] [amount]", "Give money." });
 
             Commands.add("/money -t|take +name +amount:empty", new Take(this));
-            Commands.setPermission("take", "iCo.accounts.take");
+            Commands.setPermission("take", "iConomy.accounts.take");
             Commands.setHelp("take", new String[] { " [name] [amount]", "Take money." });
 
             Commands.add("/money -s|set +name +amount:empty", new Set(this));
-            Commands.setPermission("set", "iCo.accounts.set");
+            Commands.setPermission("set", "iConomy.accounts.set");
             Commands.setHelp("set", new String[] { " [name] [amount]", "Set account balance." });
 
             Commands.add("/money -u|status +name +status:empty", new Status(this));
-            Commands.setPermission("status", "iCo.accounts.status");
-            Commands.setPermission("status+", "iCo.accounts.status.set");
+            Commands.setPermission("status", "iConomy.accounts.status");
+            Commands.setPermission("status+", "iConomy.accounts.status.set");
             Commands.setHelp("status", new String[] { " [name] (status)", "Check/Set account status." });
 
             Commands.add("/money -x|purge", new Purge(this));
-            Commands.setPermission("purge", "iCo.accounts.purge");
+            Commands.setPermission("purge", "iConomy.accounts.purge");
             Commands.setHelp("purge", new String[] { "", "Purge all accounts with initial holdings." });
 
             Commands.add("/money -e|empty", new Empty(this));
-            Commands.setPermission("empty", "iCo.accounts.empty");
+            Commands.setPermission("empty", "iConomy.accounts.empty");
             Commands.setHelp("empty", new String[] { "", "Empty database of accounts." });
 
             // Setup Database.
@@ -175,21 +175,29 @@ public class iConomy extends JavaPlugin {
                 if(Database.isSQL()) {
                     if(!Database.tableExists(Constants.Nodes.DatabaseTable.toString())) {
                         String SQL = Common.resourceToString("SQL/Core/Create-Table-" + Database.getType().toString().toLowerCase(Locale.US) + ".sql");
-                        SQL = String.format(SQL, Constants.Nodes.DatabaseTable.getValue());
 
-                        try {
-                            QueryRunner run = new QueryRunner();
-                            Connection c = iConomy.Database.getConnection();
+                        // Неизвестный тип БД в Config.yml раньше давал
+                        // String.format(null, ...) и падение при включении плагина.
+                        if (SQL == null) {
+                            Common.warn("[iCo] Нет SQL-сценария для типа БД " + Database.getType()
+                                    + ": таблица не создана, проверьте System.Database.Type.");
+                        } else {
+                            SQL = String.format(SQL, Constants.Nodes.DatabaseTable.getValue());
 
-                            try{
-                                run.update(c, SQL);
+                            try {
+                                QueryRunner run = new QueryRunner();
+                                Connection c = iConomy.Database.getConnection();
+
+                                try{
+                                    run.update(c, SQL);
+                                } catch (SQLException ex) {
+                                    Common.warn("[iCo] Ошибка создания таблицы: " + ex);
+                                } finally {
+                                    DbUtils.close(c);
+                                }
                             } catch (SQLException ex) {
-                                Common.warn("[iCo] Ошибка создания таблицы: " + ex);
-                            } finally {
-                                DbUtils.close(c);
+                                Common.warn("[iCo] Ошибка подключения к БД: " + ex);
                             }
-                        } catch (SQLException ex) {
-                            Common.warn("[iCo] Ошибка подключения к БД: " + ex);
                         }
                     }
                 } else {
@@ -263,6 +271,8 @@ public class iConomy extends JavaPlugin {
         if(!Constants.Nodes.Convert.getBoolean())
             return false;
 
+        final Accounts accounts = new Accounts();
+
         Thrun.init(new Runnable() {
             public void run() {
                 String from = Constants.Nodes.ConvertFrom.toString();
@@ -271,10 +281,12 @@ public class iConomy extends JavaPlugin {
                 String password = Constants.Nodes.ConvertPassword.toString();
                 String url = Constants.Nodes.ConvertURL.toString();
 
-                if(!Common.matches(from, "h2", "h2db", "h2sql", "mysql", "mysqldb"))
+                if(!Common.matches(from, "h2", "h2db", "h2sql", "mysql", "mysqldb",
+                        "sqlite", "sqlite2", "sqlite3", "sqlitedb",
+                        "postgre", "postgresql", "postgredb"))
                     return;
 
-                if(Common.matches(from, "sqlite", "h2", "h2sql", "h2db")) {
+                if(Common.matches(from, "sqlite", "sqlite2", "sqlite3", "sqlitedb", "h2", "h2sql", "h2db")) {
                     username = "sa";
                     password = "sa";
                 }
@@ -302,24 +314,29 @@ public class iConomy extends JavaPlugin {
                     try{
                         run.query(old, "SELECT * FROM " + table, new ResultSetHandler(){
                             public Object handle(ResultSet rs) throws SQLException {
-                                Account current = null;
-                                Boolean next = rs.next();
+                                // Раньше читалась только первая строка: все
+                                // остальные счета при конверсии 5.x -> 6.x терялись.
+                                while (rs.next()) {
+                                    String username = rs.getString("username");
+                                    double balance = rs.getDouble("balance");
+                                    boolean hidden = false;
 
-                                if(next)
-                                    if(iConomy.Accounts.exists(rs.getString("username")))
-                                        current = iConomy.Accounts.get(rs.getString("username"));
+                                    try {
+                                        hidden = rs.getBoolean("hidden");
+                                    } catch (SQLException ignored) {
+                                        // В старых схемах колонки hidden может не быть.
+                                    }
+
+                                    if (accounts.exists(username))
+                                        accounts.get(username).getHoldings().setBalance(balance);
                                     else
-                                        iConomy.Accounts.create(rs.getString("username"), rs.getDouble("balance"));
+                                        accounts.create(username, balance);
 
-                                if(current != null)
-                                    current.getHoldings().setBalance(rs.getDouble("balance"));
+                                    if (hidden)
+                                        accounts.get(username).setStatus(1);
+                                }
 
-                                if(next)
-                                    if(iConomy.Accounts.exists(rs.getString("username")))
-                                        if(rs.getBoolean("hidden"))
-                                            iConomy.Accounts.get(rs.getString("username")).setStatus(1);
-
-                                return true;
+                                return Boolean.TRUE;
                             }
                         });
                     } catch (SQLException ex) {
@@ -383,7 +400,17 @@ public class iConomy extends JavaPlugin {
 
         Player player = (Player) sender;
         try {
-            return player.hasPermission(node) || player.hasPermission(node.toLowerCase(Locale.US));
+            if (player.hasPermission(node) || player.hasPermission(node.toLowerCase(Locale.US)))
+                return true;
+
+            // Совместимость со старыми конфигами PermissionsEx: раньше код
+            // проверял iCo.*, хотя plugin.yml объявлял iConomy.*.
+            if (node.startsWith("iConomy.")) {
+                String legacy = "iCo." + node.substring("iConomy.".length());
+                if (player.hasPermission(legacy))
+                    return true;
+            }
+            return false;
         } catch (RuntimeException ex) {
             return player.isOp();
         }
@@ -412,10 +439,6 @@ public class iConomy extends JavaPlugin {
     public static String format(double amount) {
         DecimalFormat formatter = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.US));
         String formatted = formatter.format(amount);
-
-        if (formatted.endsWith(".")) {
-            formatted = formatted.substring(0, formatted.length() - 1);
-        }
 
         return Common.formatted(formatted, Constants.Nodes.Major.getStringList(), Constants.Nodes.Minor.getStringList());
     }

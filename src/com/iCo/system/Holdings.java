@@ -44,7 +44,7 @@ public class Holdings {
         Player player = iConomy.Server.getPlayer(name);
         String tag = iConomy.Template.color(Template.Node.TAG_MONEY);
 
-        if(iConomy.Server.getPlayer(name) == null)
+        if(player == null)
             return;
 
         Template template = iConomy.Template;
@@ -98,6 +98,14 @@ public class Holdings {
     }
 
     private void math(double amount, double balance, double ending) {
+        // Переполнение double, деление на ноль или NaN не должны попадать в БД:
+        // иначе баланс становится бесконечным и ломает всю экономику сервера.
+        if (Double.isInfinite(ending) || Double.isNaN(ending)) {
+            Common.warn("[iCo] Операция над балансом " + name
+                    + " отменена: результат не является конечным числом.");
+            return;
+        }
+
         HoldingsUpdate Event = new HoldingsUpdate(this.name, balance, ending, amount);
         iConomy.Server.getPluginManager().callEvent(Event);
 
@@ -110,10 +118,6 @@ public class Holdings {
         DecimalFormat formatter = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.US));
         Double balance = this.getBalance();
         String formatted = formatter.format(balance);
-
-        if (formatted.endsWith(".")) {
-            formatted = formatted.substring(0, formatted.length() - 1);
-        }
 
         return Common.formatted(formatted, Constants.Nodes.Major.getStringList(), Constants.Nodes.Minor.getStringList());
     }

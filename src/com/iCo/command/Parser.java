@@ -104,14 +104,14 @@ public class Parser {
     }
 
     public String base() {
-        if (message_split.length < 0) return null;
+        if (message_split.length == 0) return null;
         for (String command : commands.keySet()) {
             ArrayList<Object> container = new ArrayList<Object>();
             Object[] objects = new Object[]{};
             String[] command_split = commands.get(command);
             int location = 0;
 
-            if (command_split.length < 0) continue;
+            if (command_split.length == 0) continue;
             for (String section : command_split) {
                 String symbol = section.substring(0, 1);
                 String variable = section.substring(1, section.length());
@@ -135,14 +135,14 @@ public class Parser {
     }
 
     public String command() {
-        if (message_split.length < 0) return null;
+        if (message_split.length == 0) return null;
         for (String command : commands.keySet()) {
             ArrayList<Object> container = new ArrayList<Object>();
             Object[] objects = new Object[]{};
             String[] command_split = commands.get(command);
             int location = 0;
 
-            if (command_split.length < 0) continue;
+            if (command_split.length == 0) continue;
             for (String section : command_split) {
                 String symbol = section.substring(0, 1);
                 String variable = section.substring(1, section.length());
@@ -174,7 +174,7 @@ public class Parser {
     public ArrayList<Object> parse() {
         this.found = "";
 
-        if (message_split.length < 0) {
+        if (message_split.length == 0) {
             return new ArrayList<Object>();
         }
 
@@ -184,7 +184,7 @@ public class Parser {
             boolean foundCommand = false;
             int location = 0;
 
-            if (command_split.length < 0) continue;
+            if (command_split.length == 0) continue;
             for (String section : command_split) {
                 String[] variables = new String[]{};
                 String symbol = section.substring(0, 1);
@@ -228,7 +228,7 @@ public class Parser {
                         if (variable.contains(":")) {
                             variables = variable.split(DVARIABLE);
 
-                            if (variables.length > 0) {
+                            if (variables.length > 1) {
                                 arguments.put(variables[0], variables[1]);
                             } else {
                                 arguments.put(variable, 0);
@@ -240,7 +240,7 @@ public class Parser {
                         if (variable.contains(":")) {
                             variables = variable.split(DVARIABLE);
 
-                            if (variables.length > 0) {
+                            if (variables.length > 1) {
                                 arguments.put(variables[0], message_split[location]);
                             } else {
                                 arguments.put(variable, message_split[location]);
@@ -256,7 +256,7 @@ public class Parser {
                         if (variable.contains(":")) {
                             variables = variable.split(DVARIABLE);
 
-                            if (variables.length > 0) {
+                            if (variables.length > 1) {
                                 arguments.put(variables[0], variables[1]);
                             } else {
                                 arguments.put(variable, 0);
@@ -268,7 +268,7 @@ public class Parser {
                         if (variable.contains(":")) {
                             variables = variable.split(DVARIABLE);
 
-                            if (variables.length > 0) {
+                            if (variables.length > 1) {
                                 arguments.put(variables[0], combine(location, message_split, " "));
                             } else {
                                 arguments.put(variable, combine(location, message_split, " "));

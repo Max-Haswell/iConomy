@@ -252,7 +252,11 @@ public class Mini {
      * @param key (<code>String</code>) Index value or name.
      */
     public void removeIndex(Object key) {
-        this.Database.remove(this.Indexes.get(parseIndice(key)).toString());
+        Arguments entry = this.Indexes.get(parseIndice(key));
+        if (entry == null)
+            return;
+
+        this.Database.remove(entry.toString());
         this.read(false);
     }
 
@@ -305,39 +309,40 @@ public class Mini {
 
         if(value instanceof int[]) {
             for(int v: (int[])value)
-                formatted = v + ",";
+                formatted += v + ",";
         } else if(value instanceof String[]) {
             for(String v: (String[])value)
-                formatted = v + ",";
+                formatted += v + ",";
         } else if(value instanceof Double[]) {
             for(Double v: (Double[])value)
-                formatted = v + ",";
+                formatted += v + ",";
         } else if(value instanceof Boolean[]) {
             for(Boolean v: (Boolean[])value)
-                formatted = v + ",";
+                formatted += v + ",";
         } else if(value instanceof Long[]) {
             for(Long v: (Long[])value)
-                formatted = v + ",";
+                formatted += v + ",";
         } else if(value instanceof Float[]) {
             for(Float v: (Float[])value)
-                formatted = v + ",";
+                formatted += v + ",";
         } else if(value instanceof Byte[]) {
             for(Byte v: (Byte[])value)
-                formatted = v + ",";
+                formatted += v + ",";
         } else if(value instanceof char[]) {
             for(char v: (char[])value)
-                formatted = v + ",";
+                formatted += v + ",";
         } else if(value instanceof ArrayList) {
             ArrayList data = (ArrayList)value;
             for(Object v: data)
-                formatted = v + ",";
+                formatted += v + ",";
         }
 
-        if(formatted.length() > 1)
-            formatted.substring(0, formatted.length()-2);
-        else {
+        // Раньше результат substring() выбрасывался, а в значении оставалась
+        // хвостовая запятая; срез ещё и откусывал два символа вместо одного.
+        if(formatted.length() > 0)
+            formatted = formatted.substring(0, formatted.length() - 1);
+        else
             formatted = String.valueOf(value);
-        }
 
         this.setArgument(parseIndice(index), parseIndice(key), formatted, save);
     }
@@ -373,6 +378,9 @@ public class Mini {
         }
 
         this.pushedIndexes.clear();
+        // changed не сбрасывался: каждая следующая запись заново перечитывала
+        // весь файл дважды даже при пустом списке изменений.
+        this.changed = false;
         this.read();
     }
 

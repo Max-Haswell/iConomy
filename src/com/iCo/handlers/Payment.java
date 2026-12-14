@@ -10,6 +10,7 @@ import com.iCo.iConomy;
 import com.iCo.system.Account;
 import com.iCo.system.Accounts;
 import com.iCo.system.Holdings;
+import com.iCo.system.Queried;
 import com.iCo.util.Common;
 
 import com.iCo.util.Messaging;
@@ -29,7 +30,7 @@ public class Payment extends Handler {
     @Override
     public boolean perform(CommandSender sender, LinkedHashMap<String, Argument> arguments) throws InvalidUsage {
         if(!hasPermissions(sender, "pay"))
-            return false;
+            throw new InvalidUsage("You do not have permission to do that.");
 
         if(isConsole(sender)) {
             Messaging.send(sender, "`rCannot remove money from a non-living organism.");
@@ -47,14 +48,7 @@ public class Payment extends Handler {
         if(arguments.get("amount").getStringValue().equals("empty"))
             throw new InvalidUsage("Missing <white>amount<rose>: /money pay <name> <amount>");
 
-        try {
-            amount = arguments.get("amount").getDoubleValue();
-        } catch(NumberFormatException e) {
-            throw new InvalidUsage("Invalid <white>amount<rose>, must be double.");
-        }
-
-        if(Double.isInfinite(amount) || Double.isNaN(amount))
-            throw new InvalidUsage("Invalid <white>amount<rose>, must be double.");
+        amount = positiveAmount(arguments.get("amount"), false);
 
         if(amount < 0.1)
             throw new InvalidUsage("Invalid <white>amount<rose>, cannot be less than 0.1");
@@ -82,9 +76,13 @@ public class Payment extends Handler {
             return false;
         }
 
-        Account account = new Account(name);
-        holdings.subtract(amount);
-        account.getHoldings().add(amount);
+        // Одна транзакция вместо двух независимых записей: при сбое зачисления
+        // списание откатывается и деньги не пропадают.
+        if(!Queried.transfer(from.getName(), name, amount)) {
+            template.set(Template.Node.ERROR_FUNDS);
+            Messaging.send(sender, tag + template.parse());
+            return false;
+        }
 
         template.set(Template.Node.PAYMENT_TO);
         template.add("name", name);
@@ -101,6 +99,6 @@ public class Payment extends Handler {
             Messaging.send(to, tag + template.parse());
         }
 
-        return false;
+        return true;
     }
 }

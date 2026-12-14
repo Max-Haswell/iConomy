@@ -196,6 +196,34 @@ if grep -qE '^(#{1,2} |\*\*)(Внесённые изменения|Устано�
 else
     ok "в release notes только заголовки третьего уровня"
 fi
+expect_local "суммы команд проверяются централизованно" "src/com/iCo/command/Handler.java" "positiveAmount"
+for handler in Give Take Set Payment; do
+    expect_local "проверка суммы в ${handler}.java" "src/com/iCo/handlers/${handler}.java" "positiveAmount("
+done
+expect_local "status не роняет команду на нечисловом вводе" "src/com/iCo/handlers/Status.java" "Invalid <white>status<rose>, must be integer."
+expect_local "createAccount возвращает результат вставки" "src/com/iCo/system/Queried.java" "return created;"
+expect_local "перевод средств идёт одной транзакцией" "src/com/iCo/system/Queried.java" "c.setAutoCommit(false)"
+expect_local "SQL-имена приведены к Locale.US" "src/com/iCo/system/Queried.java" "toLowerCase(Locale.US)"
+expect_local "emptyDatabase переносим между СУБД" "src/com/iCo/system/Queried.java" '"DELETE FROM " + t'
+forbid_local "TRUNCATE TABLE не используется" "src/com/iCo/system/Queried.java" "TRUNCATE TABLE"
+expect_local "NBT отклоняет некорректные длины" "src/com/iCo/util/nbt/NBTInputStream.java" "checkedLength"
+expect_local "Mini.update сбрасывает changed" "src/com/iCo/IO/mini/Mini.java" "this.changed = false;"
+expect_local "MiniDB накапливает элементы массива" "src/com/iCo/IO/mini/Mini.java" 'formatted += v + ",";'
+expect_local "парсер проверяет длину variables" "src/com/iCo/command/Parser.java" "variables.length > 1"
+expect_local "ошибка удаления использует свой шаблон" "src/com/iCo/handlers/Remove.java" "Template.Node.ERROR_REMOVE"
+expect_local "процент без Percent считается для каждого счета" "src/com/iCo/system/Interest.java" "Math.random() * (max - min)"
+forbid_local "OrbDB не меняет опыт миллионами итераций" "src/com/iCo/system/Queried.java" "for(int i = 0; i < amount; i++)"
+if python3 - <<'PYCODE'
+import glob, sys
+missing = [path for path in glob.glob('src/com/iCo/handlers/*.java')
+           if 'return true;' not in open(path, encoding='utf-8').read()]
+sys.exit(0 if not missing else 1)
+PYCODE
+then
+    ok "успешные команды возвращают true (Bukkit не показывает usage)"
+else
+    fail "успешные команды возвращают true (Bukkit не показывает usage)"
+fi
 expect_local "H2 в JAR" "pom.xml" "<artifactId>h2</artifactId>"
 expect_local "SQLite-драйвер в JAR" "pom.xml" "<artifactId>sqlite-jdbc</artifactId>"
 expect_local "MySQL-драйвер в JAR" "pom.xml" "<artifactId>mysql-connector-j</artifactId>"
@@ -220,9 +248,11 @@ else
 fi
 
 log "-- Известные разрывы (не блокируют релиз) --"
-if grep -Fq 'setPermission("money", "iCo.holdings")' src/com/iCo/iConomy.java \
+if grep -Fq 'setPermission("money", "iConomy.holdings")' src/com/iCo/iConomy.java \
    && grep -Fq 'iConomy.holdings:' src/resources/plugin.yml; then
-    warn "узлы прав рассинхронизированы: код проверяет iCo.*, plugin.yml объявляет iConomy.* — PEX не сможет выдать документированные узлы"
+    ok "узлы прав совпадают с plugin.yml (iConomy.*) — PermissionsEx может выдать права"
+else
+    fail "узлы прав рассинхронизированы: код и plugin.yml используют разные префиксы"
 fi
 if ! grep -Rqs 'net.milkbowl.vault' src/com/iCo --include='*.java'; then
     warn "iConomy не регистрирует Vault Economy: LWC сможет использовать экономику только через адаптер iConomy"

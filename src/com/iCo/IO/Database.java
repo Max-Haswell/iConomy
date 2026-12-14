@@ -107,7 +107,6 @@ public class Database {
             QueryRunner run = new QueryRunner();
 
             try {
-                String t = Constants.Nodes.DatabaseTable.toString();
                 exists = run.query(conn, "SELECT id FROM " + table, returnBoolean);
             }  finally {
                 DbUtils.close(conn);

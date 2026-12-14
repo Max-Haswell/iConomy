@@ -64,12 +64,12 @@ public class Common {
             if(amount.contains("."))
                 amount = amount.split("\\.")[0];
 
-        String formatted = "";
+        String formatted;
         String famount = amount.replace(",", "");
 
         if(Constants.Nodes.AllowMinor.getBoolean()) {
-            String[] pieces = null;
-            String[] fpieces = null;
+            String[] pieces;
+            String[] fpieces;
 
             if(amount.contains(".")) {
                 pieces = amount.split("\\.");
@@ -80,66 +80,74 @@ public class Common {
             }
 
             if(Constants.Nodes.isSplit.getBoolean()) {
-                String major = "", minor = "";
+                String major = currency(maj, pluralForm(fpieces[0]));
+                String minor = currency(min, pluralForm(fpieces[1]));
 
-                try {
-                    major = maj.get(plural(Integer.valueOf(fpieces[0])));
-                    minor = min.get(plural(Integer.valueOf(fpieces[1])));
-                } catch (NumberFormatException E) {
-                    major = maj.get(plural(Long.valueOf(fpieces[0])));
-                    minor = min.get(plural(Long.valueOf(fpieces[1])));
-                }
-
-                if(pieces[1].startsWith("0") && !pieces[1].equals("0")) 
+                if(pieces[1].startsWith("0") && !pieces[1].equals("0"))
                     pieces[1] = pieces[1].substring(1, pieces[1].length());
 
                 if(pieces[0].startsWith("0") && !pieces[0].equals("0"))
                     pieces[0] = pieces[0].substring(1, pieces[0].length());
 
-                try {
-                    if(Integer.valueOf(fpieces[1]) != 0 && Integer.valueOf(fpieces[0]) != 0)
-                        formatted = pieces[0] + " " + major + ", " + pieces[1] + " " + minor;
-                    else if(Integer.valueOf(fpieces[0]) != 0)
-                        formatted = pieces[0] + " " + major;
-                    else
-                        formatted = pieces[1] + " " + minor;
-                } catch(NumberFormatException e) {
-                    if(Long.valueOf(fpieces[1]) != 0 && Long.valueOf(fpieces[0]) != 0)
-                        formatted = pieces[0] + " " + major + ", " + pieces[1] + " " + minor;
-                    else if(Long.valueOf(fpieces[0]) != 0)
-                        formatted = pieces[0] + " " + major;
-                    else
-                        formatted = pieces[1] + " " + minor;
-                }
-            } else {
-                String currency = "";
-
-                if(Double.valueOf(famount) < 1 || Double.valueOf(famount) > -1)
-                    try {
-                        currency = min.get(plural(Integer.valueOf(fpieces[1])));
-                    } catch (NumberFormatException e) {
-                        currency = min.get(plural(Long.valueOf(fpieces[1])));
-                    }
+                if(longForm(fpieces[1]) != 0 && longForm(fpieces[0]) != 0)
+                    formatted = pieces[0] + " " + major + ", " + pieces[1] + " " + minor;
+                else if(longForm(fpieces[0]) != 0)
+                    formatted = pieces[0] + " " + major;
                 else
-                    currency = maj.get(1);
-
+                    formatted = pieces[1] + " " + minor;
+            } else {
+                double value = Double.valueOf(famount).doubleValue();
+                // Раньше условие `< 1 || > -1` было истинным для любого числа,
+                // поэтому даже крупные суммы назывались минорной валютой.
+                String currency = (value < 1.0 && value > -1.0)
+                        ? currency(min, pluralForm(fpieces[1]))
+                        : currency(maj, plural(Double.valueOf(famount)));
                 formatted = amount + " " + currency;
             }
         } else {
-            int plural = plural(Double.valueOf(famount));
-            String currency = maj.get(plural);
-
-            formatted = amount + " " + currency;
+            formatted = amount + " " + currency(maj, plural(Double.valueOf(famount)));
         }
 
         return formatted;
+    }
+
+    /** Безопасный выбор формы названия валюты: конфиг может быть пустым или коротким. */
+    private static String currency(List<String> names, int form) {
+        if (names == null || names.isEmpty())
+            return "";
+
+        int index = form < 0 ? 0 : (form >= names.size() ? names.size() - 1 : form);
+        String value = names.get(index);
+        return value == null ? "" : value;
+    }
+
+    /** Форма числа: Integer → Long → Double, чтобы большие балансы не роняли форматирование. */
+    private static int pluralForm(String text) {
+        try {
+            return plural(Integer.valueOf(text));
+        } catch (NumberFormatException e) {
+            try {
+                return plural(Long.valueOf(text));
+            } catch (NumberFormatException e2) {
+                return plural(Double.valueOf(text));
+            }
+        }
+    }
+
+    private static long longForm(String text) {
+        try {
+            return Long.valueOf(text).longValue();
+        } catch (NumberFormatException e) {
+            return Double.valueOf(text).longValue();
+        }
     }
 
     public static String readableSize(long size) {
         String[] units = new String[] { "B", "KB", "MB", "GB", "TB", "PB" };
         int mod = 1024, i;
 
-        for (i = 0; size > mod; i++)
+        // Раньше на очень больших размерах индекс выходил за границы массива.
+        for (i = 0; i < units.length - 1 && size > mod; i++)
             size /= mod;
 
         return Math.round(size) + " " + units[i];
@@ -151,7 +159,7 @@ public class Common {
         int[] metric = new int[] { 1000, 60, 60, 24, 7, 30, 12 };
         long current = TimeUnit.MILLISECONDS.convert(time, TimeUnit.NANOSECONDS);
 
-        for(i = 0; current > metric[i]; i++)
+        for(i = 0; i < metric.length && current > metric[i]; i++)
             current /= metric[i];
 
         return current + " " + units[i] + ((current > 1 && i > 1) ? "s" : "");

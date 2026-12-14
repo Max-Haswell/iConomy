@@ -33,6 +33,6 @@ public class Empty extends Handler {
         template.set(Template.Node.ACCOUNTS_EMPTY);
         Messaging.send(sender, tag + template.parse());
 
-        return false;
+        return true;
     }
 }

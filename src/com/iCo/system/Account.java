@@ -1,5 +1,6 @@
 package com.iCo.system;
 
+import com.iCo.Constants;
 import com.iCo.iConomy;
 import com.iCo.util.Messaging;
 import com.iCo.util.Template;
@@ -15,6 +16,11 @@ public class Account {
 
     public Account(String name, Boolean create) {
         this.name = name;
+
+        // Флаг create раньше игнорировался: публичный конструктор обещал
+        // создание счета, но всегда только запоминал имя.
+        if(create != null && create.booleanValue() && !Queried.hasAccount(name))
+            Queried.createAccount(name, Constants.Nodes.Balance.getDouble(), 0);
     }
 
     public void showHoldings(boolean console) {
@@ -22,7 +28,7 @@ public class Account {
             return;
 
         Player player = iConomy.Server.getPlayer(name);
-        if(iConomy.Server.getPlayer(name) == null)
+        if(player == null)
             return;
 
         String tag = iConomy.Template.color(Template.Node.TAG_MONEY);

@@ -37,14 +37,7 @@ public class Set extends Handler {
         if(arguments.get("amount").getStringValue().equals("empty"))
             throw new InvalidUsage("Missing <white>amount<rose>: /money set <name> <amount>");
 
-        try {
-            amount = arguments.get("amount").getDoubleValue();
-        } catch(NumberFormatException e) {
-            throw new InvalidUsage("Invalid <white>amount<rose>, must be double.");
-        }
-
-        if(Double.isInfinite(amount) || Double.isNaN(amount))
-            throw new InvalidUsage("Invalid <white>amount<rose>, must be double.");
+        amount = positiveAmount(arguments.get("amount"), true);
 
         if(!Accounts.exists(name)) {
             template.set(Template.Node.ERROR_ACCOUNT);
@@ -62,6 +55,6 @@ public class Set extends Handler {
         template.add("amount", account.getHoldings().toString());
 
         Messaging.send(sender, tag + template.parse());
-        return false;
+        return true;
     }
 }
