@@ -39,7 +39,7 @@ public final class NBTUtils {
         } else if (clazz.equals(StringTag.class)) {
             return "TAG_String";
         } else {
-            throw new IllegalArgumentException("Invalid tag classs (" + clazz.getName() + ").");
+            throw new IllegalArgumentException("Invalid tag class (" + clazz.getName() + ").");
         }
     }
 
@@ -77,7 +77,7 @@ public final class NBTUtils {
         } else if (clazz.equals(StringTag.class)) {
             return NBTConstants.TYPE_STRING;
         } else {
-            throw new IllegalArgumentException("Invalid tag classs (" + clazz.getName() + ").");
+            throw new IllegalArgumentException("Invalid tag class (" + clazz.getName() + ").");
         }
     }
 

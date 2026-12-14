@@ -106,11 +106,11 @@ public class Holdings {
     }
 
     public boolean hasOver(double amount) {
-        return amount < this.getBalance();
+        return Common.isFinite(amount) && amount < this.getBalance();
     }
 
     public boolean hasUnder(double amount) {
-        return amount > this.getBalance();
+        return Common.isFinite(amount) && amount > this.getBalance();
     }
 
     private void math(double amount, double balance, double ending) {

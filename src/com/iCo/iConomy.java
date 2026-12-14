@@ -448,7 +448,7 @@ public class iConomy extends JavaPlugin {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         Handler handler = Commands.getHandler(command.getName());
-        String split = "/" + command.getName().toLowerCase();
+        String split = "/" + command.getName().toLowerCase(Locale.US);
 
         for (int i = 0; i < args.length; i++) {
             split = split + " " + args[i];

@@ -120,12 +120,24 @@ public final class Manager {
             Common.warn(text);
     }
 
+    /** Один и тот же ли это файл, с которым работает этот Manager. */
+    private boolean isCurrentFile(String directory, String file) {
+        return new File(directory, file).getAbsolutePath()
+                .equals(new File(this.directory, this.file).getAbsolutePath());
+    }
+
     /**
      * Полная перезапись файла через временный файл и атомарный rename.
      * Раньше FileWriter обрезал accounts.mini до записи: обрыв потока или
      * падение JVM в этот момент оставляло экономику с пустым/битым файлом.
      */
     public boolean atomicWrite(List<String> newLines) {
+        return atomicWrite(this.directory, this.file, newLines, true);
+    }
+
+    /** Полная запись указанного файла; состояние текущего файла не трогаем. */
+    private boolean atomicWrite(String directory, String file,
+                                List<String> newLines, boolean syncState) {
         File target = new File(directory, file);
         File temporary = null;
 
@@ -143,11 +155,13 @@ public final class Manager {
                         StandardCopyOption.REPLACE_EXISTING);
             }
 
-            this.lines = new LinkedList<String>(newLines);
-            StringBuilder sb = new StringBuilder();
-            for(String line : newLines)
-                sb.append(line).append('\n');
-            this.source = sb.toString().trim();
+            if(syncState) {
+                this.lines = new LinkedList<String>(newLines);
+                StringBuilder sb = new StringBuilder();
+                for(String line : newLines)
+                    sb.append(line).append('\n');
+                this.source = sb.toString().trim();
+            }
             return true;
         } catch (IOException ex) {
             this.log(Level.SEVERE, ex);
@@ -261,6 +275,16 @@ public final class Manager {
             }
 
             output.close();
+
+            // append() раньше оставлял getLines()/getSource() от старого файла.
+            if(isCurrentFile(directory, file)) {
+                for(String appended : lines)
+                    this.lines.add(appended);
+                StringBuilder sb = new StringBuilder();
+                for(String current : this.lines)
+                    sb.append(current).append('\n');
+                this.source = sb.toString().trim();
+            }
             return true;
         } catch (FileNotFoundException ex) {
             this.log(Level.SEVERE, ex);
@@ -280,24 +304,42 @@ public final class Manager {
     }
 
     public boolean read(String directory, String file) {
-        StringBuilder sb = new StringBuilder();
-        this.lines = new LinkedList<String>();
-        this.source = "";
-
+        List<String> read;
         try {
-            // Симметрично atomicWrite(): всегда UTF-8, а не кодировка JVM.
-            // Заодно readLine() больше не оставляет незакрытый reader при ошибке.
-            for(String line : Files.readAllLines(
-                    new File(directory, file).toPath(), Charset.forName("UTF-8"))) {
-                this.lines.add(line);
-                sb.append(line).append('\n');
-            }
-            this.source = sb.toString().trim();
-            return true;
+            read = readLines(directory, file);
         } catch (IOException ex) {
             this.log(Level.SEVERE, ex);
             return false;
         }
+
+        // Чтение чужого файла не должно подменять lines/source текущего.
+        if(!isCurrentFile(directory, file))
+            return true;
+
+        this.lines = new LinkedList<String>(read);
+        StringBuilder sb = new StringBuilder();
+        for(String line : read)
+            sb.append(line).append('\n');
+        this.source = sb.toString().trim();
+        return true;
+    }
+
+    /**
+     * Чтение без изменения состояния этого Manager: Files.readAllLines()
+     * бросает MalformedInputException на любом повреждённом байте, а новый
+     * String заменяет его, сохраняя остальные счета. Всегда UTF-8.
+     */
+    private List<String> readLines(String directory, String file) throws IOException {
+        String text = new String(Files.readAllBytes(
+                new File(directory, file).toPath()), Charset.forName("UTF-8"));
+        String[] read = text.split("\\r\\n|\\n|\\r", -1);
+        int limit = read.length;
+        if(limit > 0 && read[limit - 1].isEmpty())
+            limit--;
+        List<String> result = new ArrayList<String>();
+        for(int i = 0; i < limit; i++)
+            result.add(read[i]);
+        return result;
     }
 
     public boolean write(Object data) {
@@ -321,20 +363,11 @@ public final class Manager {
     }
 
     public boolean write(String directory, String file, Object[] lines) {
-        File previousDirectory = new File(this.directory);
-        String previousFile = this.file;
-        this.directory = directory;
-        this.file = file;
-        try {
-            this.existsCreate(directory, file);
-            List<String> output = new ArrayList<String>();
-            for(Object line : lines)
-                output.add(String.valueOf(line));
-            return atomicWrite(output);
-        } finally {
-            this.directory = previousDirectory.getPath();
-            this.file = previousFile;
-        }
+        this.existsCreate(directory, file);
+        List<String> output = new ArrayList<String>();
+        for(Object line : lines)
+            output.add(String.valueOf(line));
+        return atomicWrite(directory, file, output, isCurrentFile(directory, file));
     }
 
     public boolean remove(Object line) {
@@ -355,29 +388,25 @@ public final class Manager {
 
     public boolean remove(String directory, String file, Object[] lines) {
         this.existsCreate(directory, file);
-        if(!this.read(directory, file))
+        List<String> current;
+        try {
+            current = readLines(directory, file);
+        } catch (IOException ex) {
+            this.log(Level.SEVERE, ex);
             return false;
+        }
 
         List<String> kept = new ArrayList<String>();
-        for(String current : this.lines) {
+        for(String line : current) {
             boolean found = false;
-            for(Object line : lines)
-                if(current.equals(String.valueOf(line)))
+            for(Object candidate : lines)
+                if(line.equals(String.valueOf(candidate)))
                     found = true;
             if(!found)
-                kept.add(current);
+                kept.add(line);
         }
 
-        String previousDirectory = this.directory;
-        String previousFile = this.file;
-        this.directory = directory;
-        this.file = file;
-        try {
-            return atomicWrite(kept);
-        } finally {
-            this.directory = previousDirectory;
-            this.file = previousFile;
-        }
+        return atomicWrite(directory, file, kept, isCurrentFile(directory, file));
     }
 
     public void removeDuplicates() {
@@ -391,12 +420,11 @@ public final class Manager {
     public void removeDupilcates(String directory, String file) {
         Set<String> uniqueLines = new LinkedHashSet<String>();
         this.existsCreate(directory, file);
-        File input = new File(directory, file);
         boolean readOk = false;
         boolean changed = false;
 
         try {
-            for(String line : Files.readAllLines(input.toPath(), Charset.forName("UTF-8")))
+            for(String line : readLines(directory, file))
                 if(!uniqueLines.add(line))
                     changed = true;
             readOk = true;
@@ -410,15 +438,6 @@ public final class Manager {
         if(!readOk || !changed)
             return;
 
-        String previousDirectory = this.directory;
-        String previousFile = this.file;
-        this.directory = directory;
-        this.file = file;
-        try {
-            atomicWrite(new ArrayList<String>(uniqueLines));
-        } finally {
-            this.directory = previousDirectory;
-            this.file = previousFile;
-        }
+        atomicWrite(directory, file, new ArrayList<String>(uniqueLines), isCurrentFile(directory, file));
     }
 }

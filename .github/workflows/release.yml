@@ -52,6 +52,13 @@ jobs:
       - name: Compile and test on JDK 8
         run: mvn -B -ntp clean package
 
+      - name: NBT round-trip on JDK 8
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/nbt-test-jdk8
+          javac -encoding UTF-8 -cp target/classes -d /tmp/nbt-test-jdk8 tools/NBTSelfTest.java
+          java -cp target/classes:/tmp/nbt-test-jdk8 NBTSelfTest
+
   release:
     name: Publish release
     needs: jdk8-compat

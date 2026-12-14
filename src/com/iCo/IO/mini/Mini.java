@@ -6,8 +6,10 @@ import com.iCo.IO.mini.file.Manager;
 import java.io.File;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -145,7 +147,11 @@ public class Mini {
     private synchronized void read(boolean pushed) {
         this.Database = new Manager(this.folder, this.database, true);
         this.Database.removeDuplicates();
-        this.Database.read();
+        // Нечитаемый файл раньше давал пустую карту индексов, и ближайшая
+        // запись стирала всю экономику. Лучше отказаться от загрузки плагина.
+        if(!this.Database.read())
+            throw new IllegalStateException("Не удалось прочитать MiNiDB "
+                    + this.database + "; файл не будет перезаписан");
 
         this.Indexes = new LinkedHashMap<String, Arguments>();
 
@@ -193,9 +199,13 @@ public class Mini {
      * @return LinkedHashMap<String, Arguments>
      */
     public synchronized LinkedHashMap<String, Arguments> getIndices() {
-        // Возвращаем копию: внешний код больше не может менять внутреннюю карту
-        // во время обхода и не получает ConcurrentModificationException.
-        return new LinkedHashMap<String, Arguments>(this.Indexes);
+        // Возвращаем глубокую копию: внешний код не меняет ни карту, ни
+        // сами Arguments в обход setArgument()/changed.
+        LinkedHashMap<String, Arguments> copy = new LinkedHashMap<String, Arguments>();
+        for(Map.Entry<String, Arguments> entry : this.Indexes.entrySet())
+            // Внешний API работает с обычными именами, а не с кодировкой файла.
+            copy.put(Dict.decodeSpaces(entry.getKey()), entry.getValue().copy());
+        return copy;
     }
 
     /**
@@ -221,9 +231,9 @@ public class Mini {
         if(entry == null)
             return;
         String key = parseIndice(index);
-        // Защитная копия: иначе внешняя правка Arguments меняла бы индекс
-        // в обход changed и не попадала в файл.
-        Arguments copy = entry.copy();
+        // Защитная копия с ключом самого индекса: иначе строка файла
+        // содержала бы имя из Arguments, а карта — другое имя.
+        Arguments copy = entry.withKey(index);
         // Индекс должен быть виден hasIndex()/getArguments()/setArgument() до
         // первой записи: иначе setArgument() сразу после addIndex() терялся.
         this.Indexes.put(key, copy);
@@ -329,35 +339,38 @@ public class Mini {
         Arguments original = this.Indexes.get(parseIndice(index)).copy();
         original.setValue(parseIndice(key), value);
 
+        // Индекс должен видеть новое значение ДО update(): иначе два
+        // последовательных setArgument() теряли первое изменение.
+        this.Indexes.put(parseIndice(index), original);
         this.pushedIndexes.put(parseIndice(index), original);
         if(save) this.update();
     }
 
     public synchronized void setArgument(Object index, Object key, Object value, boolean save) {
-        String formatted = "";
-        // Раньше поддерживались только Object[] и int[]/String[]/char[]:
-        // double[], long[], boolean[] и др. попадали в файл как "[D@1a2b3c".
+        StringBuilder formatted = new StringBuilder();
+        // Поддерживаем любую Collection, а не только java.util.ArrayList:
+        // Arrays.asList(), LinkedList и singletonList писались как "[a]".
         boolean collection = (value != null && value.getClass().isArray())
-                || value instanceof ArrayList;
+                || value instanceof Collection;
 
         if(value != null && value.getClass().isArray()) {
             int length = java.lang.reflect.Array.getLength(value);
             for(int i = 0; i < length; i++)
-                formatted += java.lang.reflect.Array.get(value, i) + ",";
-        } else if(value instanceof ArrayList) {
-            ArrayList data = (ArrayList)value;
-            for(Object v: data)
-                formatted += v + ",";
+                formatted.append(java.lang.reflect.Array.get(value, i)).append(',');
+        } else if(value instanceof Collection) {
+            for(Object v: (Collection<?>) value)
+                formatted.append(v).append(',');
         }
 
+        String text;
         if(formatted.length() > 0)
-            formatted = formatted.substring(0, formatted.length() - 1);
+            text = formatted.substring(0, formatted.length() - 1);
         else if(collection)
-            formatted = "";
+            text = "";
         else
-            formatted = String.valueOf(value);
+            text = String.valueOf(value);
 
-        this.setArgument(parseIndice(index), parseIndice(key), formatted, save);
+        this.setArgument(parseIndice(index), parseIndice(key), text, save);
     }
 
     /**
@@ -399,9 +412,8 @@ public class Mini {
     }
 
     private String parseIndice(Object key) {
-        if(this.caseSensitive)
-            return String.valueOf(key);
-
-        return String.valueOf(key).toLowerCase();
+        String value = this.caseSensitive ? String.valueOf(key)
+                : String.valueOf(key).toLowerCase(Locale.US);
+        return Dict.encodeSpaces(value);
     }
 }

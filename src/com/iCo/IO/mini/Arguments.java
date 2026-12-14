@@ -3,6 +3,7 @@ package com.iCo.IO.mini;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 
 public class Arguments {
     private String key;
@@ -15,28 +16,30 @@ public class Arguments {
      * @param key Current line Entry Key
      */
     public Arguments(Object key) {
-        this.key = parseKey(key);
-        this.values = new LinkedHashMap<String, String>();
         this.caseSensitive = false;
+        // Ключ строки файла хранится в той же кодировке, что и значения:
+        // иначе имя с пробелом при перезагрузке превращалось в первое слово.
+        this.key = Dict.encodeSpaces(parseKey(key));
+        this.values = new LinkedHashMap<String, String>();
     }
 
     public Arguments(Object key, boolean caseSensitive) {
-        this.key = parseKey(key);
-        this.values = new LinkedHashMap<String, String>();
         this.caseSensitive = caseSensitive;
+        this.key = Dict.encodeSpaces(parseKey(key));
+        this.values = new LinkedHashMap<String, String>();
     }
 
     public String getKey() {
-        return parseKey(this.key);
+        return Dict.decodeSpaces(this.key);
     }
 
     private String encode(String data) {
-        return data.trim().replace(" ", Dict.SPACE_SPLIT);
+        return Dict.encodeSpaces(data);
     }
 
     private String decode(String data) {
         // Отсутствующий ключ раньше давал NullPointerException внутри decode().
-        return data == null ? null : data.replace(Dict.SPACE_SPLIT, " ").trim();
+        return Dict.decodeSpaces(data);
     }
 
     public boolean hasKey(Object key) {
@@ -44,6 +47,8 @@ public class Arguments {
     }
 
     public void setValue(String key, Object value) {
+        if(key == null)
+            return;
         this.values.put(this.encode(parseKey(key)), this.encode(String.valueOf(value)));
     }
 
@@ -88,7 +93,12 @@ public class Arguments {
     public String[] getArray(String key) {
         String value = this.getValue(key);
 
-        if(value == null || !value.contains(Dict.ARRAY_SPLIT)) return null;
+        if(value == null)
+            return null;
+        // Массив из одного элемента пишется без запятой, но должен читаться
+        // как массив, а не как отсутствующее значение.
+        if(!value.contains(Dict.ARRAY_SPLIT))
+            return new String[] { value.trim() };
         // split без limit отбрасывал пустой последний элемент ("a,b," -> 2).
         return this.trim(value.split(Dict.ARRAY_SPLIT, -1));
     }
@@ -105,7 +115,7 @@ public class Arguments {
         if(this.caseSensitive)
             return String.valueOf(key);
 
-        return String.valueOf(key).toLowerCase();
+        return String.valueOf(key).toLowerCase(Locale.US);
     }
 
     private List trim(List values) {

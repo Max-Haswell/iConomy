@@ -1,6 +1,7 @@
 import com.iCo.util.nbt.ByteArrayTag;
 import com.iCo.util.nbt.ByteTag;
 import com.iCo.util.nbt.CompoundTag;
+import com.iCo.util.nbt.EndTag;
 import com.iCo.util.nbt.IntArrayTag;
 import com.iCo.util.nbt.ListTag;
 import com.iCo.util.nbt.LongArrayTag;
@@ -89,9 +90,33 @@ public final class NBTSelfTest {
         expectWriteIOException(new ListTag("Bad", ByteTag.class,
                 Arrays.<Tag>asList((Tag) new StringTag("", "x"))),
                 "несовпадение объявленного типа TAG_List");
+        expectWriteIOException(new EndTag(),
+                "именованный TAG_End до записи байтов");
 
         check(new ByteArrayTag("B", new byte[] { (byte) -1, 0x0F })
                 .toString().contains("FF 0F"), "отрицательный байт напечатан как ffffffff");
+
+        // Шестой аудит: массивы не отдают живую ссылку, null-строка безопасна.
+        byte[] sourceBytes = new byte[] { 1, 2 };
+        ByteArrayTag bytes = new ByteArrayTag("B", sourceBytes);
+        sourceBytes[0] = 9;
+        bytes.getValue()[1] = 9;
+        check(bytes.getValue()[0] == 1 && bytes.getValue()[1] == 2,
+                "ByteArrayTag хранит живую ссылку на массив");
+        int[] sourceInts = new int[] { 1, 2 };
+        IntArrayTag ints = new IntArrayTag("I", sourceInts);
+        sourceInts[0] = 9;
+        ints.getValue()[1] = 9;
+        check(ints.getValue()[0] == 1 && ints.getValue()[1] == 2,
+                "IntArrayTag хранит живую ссылку на массив");
+        long[] sourceLongs = new long[] { 1L, 2L };
+        LongArrayTag longs = new LongArrayTag("L", sourceLongs);
+        sourceLongs[0] = 9L;
+        longs.getValue()[1] = 9L;
+        check(longs.getValue()[0] == 1L && longs.getValue()[1] == 2L,
+                "LongArrayTag хранит живую ссылку на массив");
+        check("".equals(new StringTag("S", null).getValue()),
+                "null-значение TAG_String не нормализовано");
         check(!new ByteArrayTag("B", new byte[] { (byte) -1 })
                 .toString().contains("FFFFFFFF"), "шестнадцатеричный вывод знаковый");
 
@@ -134,7 +159,7 @@ public final class NBTSelfTest {
         check(new ArrayList<String>(restoredOrder.getValue().keySet())
                 .equals(Arrays.asList("z", "a", "m")), "порядок NBT-тегов перемешан");
 
-        System.out.println("NBT round-trip OK: Forge-теги, null-имена, порядок тегов, защитные копии, беззнаковый hex и битые данные проверены");
+        System.out.println("NBT round-trip OK: Forge-теги, null-имена/значения, порядок тегов, защитные копии массивов, TAG_End, беззнаковый hex и битые данные проверены");
     }
 
     private static void expectWriteIOException(Tag tag, String message) throws Exception {

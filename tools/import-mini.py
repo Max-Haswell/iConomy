@@ -31,8 +31,7 @@ TABLE_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 def parse_line(line):
     """Строка -> (имя, balance, status) либо None для пустой/битой строки."""
-    parts = line.strip().split(' ')
-    parts = [part for part in parts if part]
+    parts = [part for part in re.split(r'\s+', line.strip()) if part]
     if not parts or ':' in parts[0]:
         return None
 
@@ -43,7 +42,8 @@ def parse_line(line):
             continue
         key, value = token.split(':', 1)
         values[key.replace('}+{', ' ')] = value.replace('}+{', ' ')
-    return name, values.get('balance', '0'), values.get('status', '0')
+    return (name, values.get('balance', '0'), values.get('status', '0'),
+            values.get('removed', '0'))
 
 
 def escape(value):
@@ -82,7 +82,11 @@ def generate(lines, table, with_uuid=True):
         parsed = parse_line(line)
         if parsed is None:
             continue
-        name, balance, status = parsed
+        name, balance, status, removed = parsed
+        # removed:1 — метка удалённого счёта InventoryDB/OrbDB; импорт
+        # воскрешал бы его в SQL-базе.
+        if integer(removed, '0') == '1':
+            continue
         uuid_value = 'NULL' if with_uuid else None
         tail = ', ' + uuid_value if with_uuid else ''
         yield ("INSERT INTO %s (%s) VALUES ('%s', %s, %s%s);"
@@ -90,14 +94,16 @@ def generate(lines, table, with_uuid=True):
 
 
 def self_test():
-    assert parse_line('Bob balance:30.0 status:0') == ('Bob', '30.0', '0')
-    assert parse_line('Best}+{Player balance:12.5 status:1') == ('Best Player', '12.5', '1')
+    assert parse_line('Bob balance:30.0 status:0') == ('Bob', '30.0', '0', '0')
+    assert parse_line('Best}+{Player balance:12.5 status:1') == ('Best Player', '12.5', '1', '0')
+    assert parse_line('Bob	balance:30.0') == ('Bob', '30.0', '0', '0')
     assert parse_line('') is None
     assert parse_line('balance:30.0') is None
     out = list(generate(['Bob balance:30.0 status:0'], 'iConomy'))
     assert out == ["INSERT INTO iConomy (username, balance, status, uuid) VALUES ('Bob', 30.0, 0, NULL);"]
     out = list(generate(["O'Brien balance:1"], 'iCo', with_uuid=False))
     assert out == ["INSERT INTO iCo (username, balance, status) VALUES ('O''Brien', 1.0, 0);"]
+    assert list(generate(['Ghost balance:30 removed:1'], 'iCo')) == []
     assert number('NaN') == '0'
     assert number('Infinity') == '0'
     assert number('1_0') == '10.0'

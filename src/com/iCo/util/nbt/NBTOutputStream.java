@@ -53,6 +53,9 @@ public final class NBTOutputStream implements Closeable {
      */
     public void writeTag(Tag tag) throws IOException {
         int type = NBTUtils.getTypeCode(tag.getClass());
+        // Проверяем ДО записи: иначе в поток уже попали тип и имя тега.
+        if (type == NBTConstants.TYPE_END)
+            throw new IOException("Named TAG_End not permitted.");
         String name = tag.getName();
         if(name == null)
             name = "";
@@ -63,10 +66,6 @@ public final class NBTOutputStream implements Closeable {
         os.writeByte(type);
         os.writeShort(nameBytes.length);
         os.write(nameBytes);
-
-        if (type == NBTConstants.TYPE_END) {
-            throw new IOException("Named TAG_End not permitted.");
-        }
 
         writeTagPayload(tag);
     }

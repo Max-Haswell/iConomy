@@ -128,9 +128,9 @@ permissions:
     iConomy.accounts.status.set:
         description: Set the status of an account (Visible (0), Hidden (1))
         default: op
-        command: "/money status <account-name>"
+        command: "/money status <account-name> <status>"
         examples:
-          - "/money status Nijikokun"
+          - "/money status Nijikokun 1"
     iConomy.accounts.purge:
         description: Purge all accounts with default creation value.
         default: op

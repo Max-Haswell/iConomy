@@ -134,12 +134,18 @@ expect_remote "spigot-api 1.8.8" "${LWC_REPO}" "${LWC_REF}" \
     "core/pom.xml" "1.8.8-R0.1-SNAPSHOT"
 expect_remote "VaultAPI в зависимостях" "${LWC_REPO}" "${LWC_REF}" \
     "core/pom.xml" "VaultAPI"
-expect_remote "iConomy6Currency ссылается на com.iCo6" "${LWC_REPO}" "${LWC_REF}" \
-    "core/src/main/java/com/griefcraft/integration/currency/iConomy6Currency.java" "import com.iCo6.iConomy;"
+expect_remote "LWC 4.6.38" "${LWC_REPO}" "${LWC_REF}" \
+    "core/pom.xml" "<version>4.6.38</version>"
+expect_remote "iConomyCurrency ищет com.iCo6.system.Accounts" "${LWC_REPO}" "${LWC_REF}" \
+    "core/src/main/java/com/griefcraft/integration/currency/iConomyCurrency.java" 'Class.forName("com.iCo6.system.Accounts")'
+expect_remote "iConomyCurrency ищет com.iCo6.iConomy.format" "${LWC_REPO}" "${LWC_REF}" \
+    "core/src/main/java/com/griefcraft/integration/currency/iConomyCurrency.java" 'Class.forName("com.iCo6.iConomy")'
+expect_remote "iConomyCurrency читает Major.getStringList" "${LWC_REPO}" "${LWC_REF}" \
+    "core/src/main/java/com/griefcraft/integration/currency/iConomyCurrency.java" 'Class.forName("com.iCo6.Constants$Nodes")'
 expect_remote "VaultCurrency использует Economy" "${LWC_REPO}" "${LWC_REF}" \
     "core/src/main/java/com/griefcraft/integration/currency/VaultCurrency.java" "net.milkbowl.vault.economy.Economy"
-expect_remote "выбор адаптера по префиксу main-класса" "${LWC_REPO}" "${LWC_REF}" \
-    "core/src/main/java/com/griefcraft/lwc/LWC.java" 'className.startsWith("com.iConomy")'
+expect_remote "выбор адаптера по имени плагина iConomy" "${LWC_REPO}" "${LWC_REF}" \
+    "core/src/main/java/com/griefcraft/lwc/LWC.java" 'currency = new iConomyCurrency();'
 
 log "-- PermissionsEx (права) --"
 expect_remote "bukkit 1.8.8" "${PEX_REPO}" "${PEX_REF}" \
@@ -230,7 +236,7 @@ expect_local "emptyDatabase переносим между СУБД" "src/com/iCo
 forbid_local "TRUNCATE TABLE не используется" "src/com/iCo/system/Queried.java" "TRUNCATE TABLE"
 expect_local "NBT отклоняет некорректные длины" "src/com/iCo/util/nbt/NBTInputStream.java" "checkedLength"
 expect_local "Mini.update сбрасывает changed" "src/com/iCo/IO/mini/Mini.java" "this.changed = false;"
-expect_local "MiniDB накапливает элементы массива" "src/com/iCo/IO/mini/Mini.java" 'formatted += v + ",";'
+expect_local "MiniDB накапливает элементы массива" "src/com/iCo/IO/mini/Mini.java" "formatted.append(v).append(',');"
 expect_local "парсер безопасно берёт значение по умолчанию" "src/com/iCo/command/Parser.java" "variableDefault("
 expect_local "ошибка удаления использует свой шаблон" "src/com/iCo/handlers/Remove.java" "Template.Node.ERROR_REMOVE"
 expect_local "процент без Percent считается для каждого счета" "src/com/iCo/system/Interest.java" "Math.random() * (high - low)"
@@ -343,7 +349,7 @@ expect_local "шаблон сохраняется только при измен
 expect_local "форматтер не падает на 1." "src/com/iCo/util/Common.java" 'split("\\.", 2)'
 expect_local "знак дробной суммы сохранён" "src/com/iCo/util/Common.java" 'famount.startsWith("-")'
 expect_local "парсер инициализирует found" "src/com/iCo/command/Parser.java" 'this.found = "";'
-expect_local "Arguments не падает на отсутствующем ключе" "src/com/iCo/IO/mini/Arguments.java" "return data == null ? null"
+expect_local "Arguments не падает на отсутствующем ключе" "src/com/iCo/IO/mini/Arguments.java" "return Dict.decodeSpaces(data);"
 expect_local "проценты не пишут бесконечность" "src/com/iCo/system/Interest.java" "!Common.isFinite(balance + amount)"
 expect_local "Thrun чистит завершённые задачи" "src/com/iCo/util/Thrun.java" "isCurrentlyRunning"
 expect_local "пустые bullets не попадают в notes" ".github/scripts/release-notes.py" "bullets = [text for text in bullets if text]"
@@ -430,7 +436,7 @@ expect_local "Manager: fallback при ATOMIC_MOVE" "src/com/iCo/IO/mini/file/Ma
 expect_local "Common.extract: fallback при ATOMIC_MOVE" "src/com/iCo/util/Common.java" 'AtomicMoveNotSupportedException | UnsupportedOperationException ex'
 expect_local "InventoryDB: fallback при ATOMIC_MOVE" "src/com/iCo/IO/InventoryDB.java" 'AtomicMoveNotSupportedException | UnsupportedOperationException ex'
 expect_local "Mini(File) использует каталог" "src/com/iCo/IO/mini/Mini.java" 'data.getAbsoluteFile().getParent()'
-expect_local "addIndex копирует Arguments" "src/com/iCo/IO/mini/Mini.java" 'Arguments copy = entry.copy();'
+expect_local "addIndex переименовывает запись" "src/com/iCo/IO/mini/Mini.java" 'Arguments copy = entry.withKey(index);'
 expect_local "addIndex(null) безопасен" "test/com/iCo/PortingSelfTest.java" 'addIndex((Arguments) null)'
 expect_local "3-аргументный setArgument форматирует массивы" "src/com/iCo/IO/mini/Mini.java" 'this.setArgument(index, key, value, false);'
 expect_local "Arguments ищет ключ в той же кодировке" "src/com/iCo/IO/mini/Arguments.java" 'this.encode(parseKey(key))'
@@ -465,6 +471,87 @@ if grep -REqs 'Messaging\.send\([^;]*template\.parse\(\)' src/com/iCo --include=
     fail "шаблон не должен разбираться дважды перед Messaging.send()"
 else
     ok "шаблоны отправляются сырыми и разбираются один раз"
+fi
+
+log "-- Регрессии, закрытые шестым аудитом (v7.19) --"
+expect_local 'отчёт шестого аудита' AUDIT-6.md v7.19
+expect_local 'ANALYSIS: раздел шестого аудита' ANALYSIS.md '## 17.'
+expect_local 'COMPATIBILITY: раздел шестого аудита' COMPATIBILITY.md '## 11.'
+expect_local 'MIGRATION: раздел v7.19' docs/MIGRATION.md 'Что изменилось в v7.19'
+expect_local 'RELEASING: версия v7.19' RELEASING.md '| `v7.19` |'
+expect_local 'JUnit: шестой аудит' test/com/iCo/PortingSelfTest.java 'Шестой полный аудит (v7.19)'
+expect_local 'NBT self-test: TAG_End до записи' tools/NBTSelfTest.java 'именованный TAG_End до записи байтов'
+expect_local 'NBT self-test: копии массивов' tools/NBTSelfTest.java 'LongArrayTag хранит живую ссылку на массив'
+expect_local 'CI: NBT на JDK 8' .github/workflows/release.yml 'NBT round-trip on JDK 8'
+expect_local 'readableSize: порог 1024' src/com/iCo/util/Common.java 'value >= mod'
+expect_local 'readableProfile: точный порог' src/com/iCo/util/Common.java 'current >= metric[i]'
+expect_local 'Config: неконечные числа отклонены' src/com/iCo/Constants.java 'Common.isFinite(parsed)'
+expect_local 'Config: null в списке валюты отфильтрован' src/com/iCo/Constants.java 'if(item != null)'
+expect_local 'Messaging: null-ключ аргумента' src/com/iCo/util/Messaging.java 'if(entry.getKey() == null)'
+expect_local 'Messaging: null-алиас массива' src/com/iCo/util/Messaging.java 'if(arguments[i] == null || points[i] == null)'
+expect_local 'Parser: пробелы нормализованы' src/com/iCo/command/Parser.java 'this.message.split("\\s+")'
+expect_local 'Parser: лишние слова отклонены' src/com/iCo/command/Parser.java 'message_split.length > location'
+expect_local 'Parser: ENDVARIABLE забирает хвост' src/com/iCo/command/Parser.java 'consumesRest = true;'
+expect_local 'Parser: getHandler без локали по умолчанию' src/com/iCo/command/Parser.java 'Command.toLowerCase(Locale.US)'
+expect_local 'Parser: add() приводит base к нижнему регистру' src/com/iCo/command/Parser.java 'this.handlers.put(name, Handler)'
+expect_local 'Parser: null-значение аргумента' src/com/iCo/command/Parser.java 'value == null ? ""'
+expect_local 'Handler: null-отправитель' src/com/iCo/command/Handler.java 'if (sender == null)'
+expect_local 'Holdings: hasOver проверяет конечность' src/com/iCo/system/Holdings.java 'Common.isFinite(amount) && amount <'
+expect_local 'Holdings: hasUnder проверяет конечность' src/com/iCo/system/Holdings.java 'Common.isFinite(amount) && amount >'
+expect_local 'Account: UUID в имени счёта' src/com/iCo/system/Account.java 'UUID.fromString(name.trim())'
+expect_local 'Queried: событие создания до записи' src/com/iCo/system/Queried.java 'Событие отмены должно срабатывать ДО записи'
+expect_local 'Queried: создание не шлёт событие повторно' src/com/iCo/system/Queried.java 'Событие создания не должно рассылаться'
+expect_local 'Queried: отказ очистки инвентаря' src/com/iCo/system/Queried.java 'if(!cleared)'
+expect_local 'Queried: статус только 0 или 1' src/com/iCo/system/Queried.java 'if(status != 0 && status != 1)'
+expect_local 'Queried: credit после debit' src/com/iCo/system/Queried.java 'if (debit.isCancelled())'
+expect_local 'Queried: батч процентов без пустых строк' src/com/iCo/system/Queried.java 'parameters.toArray(new Object[parameters.size()][])'
+expect_local 'Interest: сумма не живёт между игроками' src/com/iCo/system/Interest.java 'double amount = 0.0;'
+expect_local 'Vault: тип ответа по имени константы' src/com/iCo/util/VaultBridge.java 'String expected = type == 0 ? "SUCCESS"'
+expect_local 'Vault: запасная форма валюты' src/com/iCo/util/VaultBridge.java 'value = values.get(0);'
+expect_local 'Mini: нечитаемый файл останавливает загрузку' src/com/iCo/IO/mini/Mini.java 'файл не будет перезаписан'
+expect_local 'Mini: setArgument обновляет индекс сразу' src/com/iCo/IO/mini/Mini.java 'this.Indexes.put(parseIndice(index), original);'
+expect_local 'Mini: getIndices декодирует имена' src/com/iCo/IO/mini/Mini.java 'Dict.decodeSpaces(entry.getKey())'
+expect_local 'Mini: addIndex переименовывает запись' src/com/iCo/IO/mini/Mini.java 'entry.withKey(index)'
+expect_local 'Mini: любая Collection' src/com/iCo/IO/mini/Mini.java 'value instanceof Collection'
+expect_local 'Mini: StringBuilder для массивов' src/com/iCo/IO/mini/Mini.java 'formatted.append(v).append('"'"','"'"')'
+expect_local 'Mini: parseIndice с Locale.US' src/com/iCo/IO/mini/Mini.java 'toLowerCase(Locale.US)'
+expect_local 'Dict: общая кодировка пробелов' src/com/iCo/IO/mini/Dict.java 'public static String encodeSpaces'
+expect_local 'Arguments: канонический ключ' src/com/iCo/IO/mini/Arguments.java 'Dict.encodeSpaces(parseKey(key))'
+expect_local 'Arguments: одиночный элемент массива' src/com/iCo/IO/mini/Arguments.java 'new String[] { value.trim() }'
+expect_local 'Arguments: null-ключ игнорируется' src/com/iCo/IO/mini/Arguments.java 'if(key == null)'
+expect_local 'Arguments: Locale.US' src/com/iCo/IO/mini/Arguments.java 'toLowerCase(Locale.US)'
+expect_local 'Manager: состояние обновляется только для своего файла' src/com/iCo/IO/mini/file/Manager.java 'atomicWrite(directory, file, output, isCurrentFile(directory, file))'
+expect_local 'Manager: невалидный UTF-8' src/com/iCo/IO/mini/file/Manager.java 'private List<String> readLines'
+expect_local 'Manager: append обновляет состояние' src/com/iCo/IO/mini/file/Manager.java 'this.lines.add(appended)'
+expect_local 'Database: ошибка загрузки драйвера' src/com/iCo/IO/Database.java 'catch (LinkageError | RuntimeException ex)'
+expect_local 'InventoryDB: порядок корневых тегов' src/com/iCo/IO/InventoryDB.java 'new LinkedHashMap<String, Tag>(root.getValue())'
+expect_local 'InventoryDB: валюта брони не в балансе' src/com/iCo/IO/InventoryDB.java 'slot >= MAIN_INVENTORY_SLOTS'
+expect_local 'InventoryDB: отказ на некорректном балансе' src/com/iCo/IO/InventoryDB.java '!Common.isFinite(balance) || balance < 0.0'
+expect_local 'InventoryDB: порядок тегов предмета' src/com/iCo/IO/InventoryDB.java 'new LinkedHashMap<String, Tag>()'
+expect_local 'InventoryDB: миры ещё не загружены' src/com/iCo/IO/InventoryDB.java '!iConomy.Server.getWorlds().isEmpty()'
+expect_local 'InventoryDB: уникальный временный файл' src/com/iCo/IO/InventoryDB.java 'File.createTempFile("." + file.getName()'
+expect_local 'NBT: TAG_End до записи байтов' src/com/iCo/util/nbt/NBTOutputStream.java 'Проверяем ДО записи'
+expect_local 'NBT: null-строка' src/com/iCo/util/nbt/StringTag.java 'value == null ? "" : value'
+expect_local 'NBT: копия byte[]' src/com/iCo/util/nbt/ByteArrayTag.java 'value.clone()'
+expect_local 'NBT: копия int[]' src/com/iCo/util/nbt/IntArrayTag.java 'value.clone()'
+expect_local 'NBT: копия long[]' src/com/iCo/util/nbt/LongArrayTag.java 'value.clone()'
+expect_local 'NBT: диагностика без опечатки' src/com/iCo/util/nbt/NBTUtils.java 'Invalid tag class ('
+expect_local 'Импорт: метки удалённых счетов' tools/import-mini.py 'integer(removed, '"'"'0'"'"') == '"'"'1'"'"''
+expect_local 'Импорт: табуляции' tools/import-mini.py 're.split(r'"'"'\s+'"'"', line.strip())'
+expect_local 'plugin.yml: пример status' src/resources/plugin.yml '/money status <account-name> <status>'
+expect_local 'Генератор: CR в ячейке таблицы' .github/scripts/release-notes.py 'replace('"'"'\r'"'"', '"'"' '"'"')'
+forbid_tree "toLowerCase() без Locale.US удалён" "src/com/iCo" ".toLowerCase()"
+if python3 - <<'PYCODE'
+import sys
+text = open('src/com/iCo/system/Queried.java', encoding='utf-8').read()
+event = text.find('new AccountCreation(name)')
+write = text.find('if(isFlat())', event)
+sys.exit(0 if 0 <= event < write else 1)
+PYCODE
+then
+    ok "событие создания вызывается до записи в хранилище"
+else
+    fail "событие создания вызывается до записи в хранилище"
 fi
 
 log ""

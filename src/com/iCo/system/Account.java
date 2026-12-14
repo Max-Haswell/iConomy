@@ -51,6 +51,12 @@ public class Account {
 
     /** UUID игрока для современных API; null, если ядро не может его вернуть. */
     public UUID getUniqueId() {
+        // Vault создаёт счета по UUID, если OfflinePlayer не знает ника.
+        if(name != null)
+            try {
+                return UUID.fromString(name.trim());
+            } catch (IllegalArgumentException ignored) { }
+
         if(iConomy.Server == null)
             return null;
 

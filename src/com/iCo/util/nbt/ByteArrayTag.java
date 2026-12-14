@@ -18,12 +18,12 @@ public final class ByteArrayTag extends Tag {
      */
     public ByteArrayTag(String name, byte[] value) {
         super(name);
-        this.value = value;
+        this.value = value == null ? new byte[0] : value.clone();
     }
 
     @Override
     public byte[] getValue() {
-        return value;
+        return value.clone();
     }
 
     @Override

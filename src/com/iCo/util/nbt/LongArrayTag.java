@@ -12,12 +12,12 @@ public final class LongArrayTag extends Tag {
 
     public LongArrayTag(String name, long[] value) {
         super(name);
-        this.value = value;
+        this.value = value == null ? new long[0] : value.clone();
     }
 
     @Override
     public long[] getValue() {
-        return value;
+        return value.clone();
     }
 
     @Override

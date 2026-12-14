@@ -60,7 +60,9 @@ public abstract class Handler {
     }
 
     protected static Player getPlayer(CommandSender sender, String[] args, int index) {
-        if (args.length > index) {
+        if (sender == null)
+            return null;
+        if (args != null && args.length > index && args[index] != null) {
             List<Player> players = sender.getServer().matchPlayer(args[index]);
 
             if (players.isEmpty()) {

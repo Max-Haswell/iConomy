@@ -129,6 +129,8 @@ public final class VaultBridge {
             return fallback;
         int safe = index < values.size() ? index : 0;
         String value = values.get(safe);
+        if(value == null || value.trim().isEmpty())
+            value = values.get(0);
         return (value == null || value.trim().isEmpty()) ? fallback : value;
     }
 
@@ -248,11 +250,18 @@ public final class VaultBridge {
     private static Object response(Class<?> responseClass, double amount, double balance,
                                    int type, String message) throws Exception {
         Class<?> responseType = Class.forName(RESPONSE + "$ResponseType");
-        Object[] constants = responseType.getEnumConstants();
-        int index = type == 0 ? 0 : (type == 1 ? 1 : 2);
+        String expected = type == 0 ? "SUCCESS"
+                : (type == 1 ? "FAILURE" : "NOT_IMPLEMENTED");
+        Object status = null;
+        for(Object candidate : responseType.getEnumConstants())
+            if(((Enum<?>) candidate).name().equals(expected)) {
+                status = candidate;
+                break;
+            }
+        if(status == null)
+            status = responseType.getEnumConstants()[0];
         return responseClass.getConstructor(Double.TYPE, Double.TYPE, responseType, String.class)
-                .newInstance(Double.valueOf(amount), Double.valueOf(balance),
-                        constants[Math.min(index, constants.length - 1)], message);
+                .newInstance(Double.valueOf(amount), Double.valueOf(balance), status, message);
     }
 
     private static Object defaultValue(Class<?> type) {

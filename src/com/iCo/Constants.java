@@ -98,7 +98,8 @@ public class Constants {
             if(value instanceof Number)
                 return ((Number) value).doubleValue();
             try {
-                return Double.valueOf(String.valueOf(value));
+                double parsed = Double.parseDouble(String.valueOf(value));
+                return com.iCo.util.Common.isFinite(parsed) ? parsed : 0.0;
             } catch (NumberFormatException ex) {
                 return 0.0;
             }
@@ -123,7 +124,8 @@ public class Constants {
             if(value instanceof List) {
                 List<String> result = new ArrayList<String>();
                 for(Object item: (List<Object>) value)
-                    result.add(String.valueOf(item));
+                    if(item != null)
+                        result.add(String.valueOf(item));
                 return result;
             }
             return Collections.singletonList(String.valueOf(value));

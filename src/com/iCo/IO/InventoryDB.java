@@ -23,7 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -64,7 +64,14 @@ public class InventoryDB {
         // Раньше путь строился из getName() относительно CWD сервера и ломался
         // на мирах с нестандартным именем/расположением. getWorldFolder()
         // возвращает реальный каталог мира, который использует ядро.
-        dataDir = new File(iConomy.Server.getWorlds().get(0).getWorldFolder(), "players");
+        File world = null;
+        try {
+            if(iConomy.Server != null && !iConomy.Server.getWorlds().isEmpty())
+                world = iConomy.Server.getWorlds().get(0).getWorldFolder();
+        } catch (RuntimeException ignored) {
+            // До загрузки миров хотя бы не роняем включение плагина.
+        }
+        dataDir = new File(world == null ? new File(".") : world, "players");
     }
 
     /** Имя счёта используется как имя файла — разрешаем ник и UUID. */
@@ -284,6 +291,12 @@ public class InventoryDB {
                 continue;
 
             CompoundTag item = (CompoundTag) entry;
+            // Онлайн-баланс считается только по слотам 0..35; валюта в броне
+            // не должна приписываться к балансу офлайн-игрока.
+            int slot = itemSlot(item);
+            if(slot < 0 || slot >= MAIN_INVENTORY_SLOTS)
+                continue;
+
             Material id = itemMaterial(item);
             int count = itemCount(item);
 
@@ -297,6 +310,12 @@ public class InventoryDB {
     }
 
     private boolean writeBalance(File file, String name, CompoundTag root, double balance) {
+        if(!Common.isFinite(balance) || balance < 0.0) {
+            Common.warn("[iCo/InvDB] некорректный баланс " + balance
+                    + " для " + name + "; файл не изменён");
+            return false;
+        }
+
         Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
         Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
         if(major == null || minor == null) {
@@ -363,17 +382,22 @@ public class InventoryDB {
 
         // Сохраняем имя корневого тега и все остальные корневые теги
         // (ForgeData, модовые данные, EnderItems, Attributes и т.д.).
-        Map<String, Tag> values = new HashMap<String, Tag>(root.getValue());
+        // Порядок корневых тегов Forge сохраняется, как и в CompoundTag.
+        Map<String, Tag> values = new LinkedHashMap<String, Tag>(root.getValue());
         values.put("Inventory", new ListTag("Inventory", CompoundTag.class, items));
         return writeRootAtomically(file, name, new CompoundTag(root.getName(), values));
     }
 
     private boolean writeRootAtomically(File file, String name, CompoundTag root) {
-        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        File tmp = null;
         File backup = new File(file.getParentFile(), file.getName() + ".bak");
         NBTOutputStream out = null;
 
         try {
+            // Фиксированное имя .tmp мешало при параллельной записи двух
+            // файлов игрока; createTempFile даёт уникальный временный файл.
+            tmp = File.createTempFile("." + file.getName() + "-", ".tmp",
+                    file.getParentFile());
             out = new NBTOutputStream(new FileOutputStream(tmp));
             out.writeTag(root);
             out.close(); // закрываем GZIP до rename, иначе файл недофинализирован
@@ -406,7 +430,7 @@ public class InventoryDB {
         } finally {
             if (out != null)
                 try { out.close(); } catch (IOException ignored) { }
-            if (tmp.exists())
+            if (tmp != null && tmp.exists())
                 tmp.delete();
         }
     }
@@ -421,7 +445,7 @@ public class InventoryDB {
     }
 
     private CompoundTag currencyItem(int slot, Material material, int count) {
-        Map<String, Tag> values = new HashMap<String, Tag>();
+        Map<String, Tag> values = new LinkedHashMap<String, Tag>();
         values.put("Count", new ByteTag("Count", (byte) count));
         values.put("Slot", new ByteTag("Slot", (byte) slot));
         values.put("Damage", new ShortTag("Damage", (short) 0));

@@ -52,8 +52,8 @@ public class Parser {
         String name = base.substring(1, base.length()).toLowerCase(Locale.US);
         this.commands.put(Command, Command.split(SPLIT));
 
-        if(!this.handlers.containsKey(base.substring(1, base.length())))
-            this.handlers.put(base.substring(1, base.length()), Handler);
+        if(!this.handlers.containsKey(name))
+            this.handlers.put(name, Handler);
 
         this.handlers.put(Command, Handler);
         // getCommands() раньше возвращал "money" 12 раз — по числу команд.
@@ -88,7 +88,8 @@ public class Parser {
     }
 
     public Handler getHandler(String Command) {
-        return this.handlers.get(Command.toLowerCase());
+        return Command == null ? null
+                : this.handlers.get(Command.toLowerCase(Locale.US));
     }
 
     public boolean hasPermission(String Command) {
@@ -103,8 +104,9 @@ public class Parser {
         this.arguments = new LinkedHashMap<String, Object>();
         this.mapping = new Object[]{};
 
-        this.message = message;
-        this.message_split = message.split(SPLIT);
+        this.message = message == null ? "" : message.trim();
+        this.message_split = this.message.isEmpty()
+                ? new String[0] : this.message.split("\\s+");
     }
 
     /** Ключ аргумента: `amount:empty` -> `amount`, `amount:` -> `amount`. */
@@ -204,6 +206,7 @@ public class Parser {
             LinkedHashMap<String, Object> candidate = new LinkedHashMap<String, Object>();
             boolean matched = true;
             boolean foundCommand = false;
+            boolean consumesRest = false;
             int location = 0;
 
             if (command_split.length == 0) continue;
@@ -256,6 +259,7 @@ public class Parser {
                 }
 
                 if (section.startsWith(ENDVARIABLE)) {
+                    consumesRest = true;
                     String key = variableKey(variable);
                     if (message_split.length <= location)
                         candidate.put(key, variableDefault(variable));
@@ -266,6 +270,10 @@ public class Parser {
                 ++location;
             }
 
+            // Аргументов больше, чем секций шаблона: "/money top junk"
+            // раньше молча считалось успешной командой.
+            if(matched && !consumesRest && message_split.length > location)
+                matched = false;
             if(!matched)
                 continue;
             if(foundCommand) {
@@ -359,7 +367,7 @@ public class Parser {
         }
 
         public String getStringValue() {
-            return String.valueOf(value);
+            return value == null ? "" : String.valueOf(value);
         }
 
         public Boolean getBooleanValue() {

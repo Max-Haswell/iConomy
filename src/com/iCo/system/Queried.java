@@ -402,13 +402,20 @@ public class Queried {
             return false;
         if(status == null)
             status = Integer.valueOf(0);
+        // Событие создания не должно рассылаться для уже существующего счёта.
+        if(hasAccount(name))
+            return false;
+
+        // Событие отмены должно срабатывать ДО записи: иначе откат физического
+        // баланса удалял счёт и обнулял предыдущие деньги игрока.
+        AccountCreation event = new AccountCreation(name);
+        fire(event);
+        if(event.isCancelled())
+            return false;
 
         boolean created = false;
 
         if(isFlat()) {
-            if(hasAccount(name))
-                return false;
-
             boolean physical = useInventoryDB() || useOrbDB();
             boolean resurrect = isRemoved(name);
 
@@ -476,24 +483,11 @@ public class Queried {
             }
         }
 
-        if(created) {
-            AccountCreation event = new AccountCreation(name);
-            fire(event);
-            if(event.isCancelled()) {
-                removeAccountQuietly(name);
-                return false;
-            }
-        }
-
         return created;
     }
 
     static boolean removeAccount(String name) {
         return removeAccount(name, true);
-    }
-
-    private static boolean removeAccountQuietly(String name) {
-        return removeAccount(name, false);
     }
 
     private static boolean removeAccount(String name, boolean announce) {
@@ -512,8 +506,13 @@ public class Queried {
         if(isFlat()) {
             boolean physical = useInventoryDB() || useOrbDB();
             if(physical) {
+                boolean cleared = true;
                 if(useInventoryDB() && (inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null))
-                    inventory.setBalance(name, 0);
+                    cleared = inventory.setBalance(name, 0);
+
+                // Метку удаления нельзя ставить, пока физические деньги остались.
+                if(!cleared)
+                    return false;
 
                 if(useOrbDB()) {
                     Player player = iConomy.Server.getPlayer(name);
@@ -760,8 +759,10 @@ public class Queried {
         // Прямой callEvent падал при вызове из асинхронного плагина и в
         // утилитах без сервера; общий fire() проверяет главный поток.
         fire(debit);
+        if (debit.isCancelled())
+            return false;
         fire(credit);
-        if (debit.isCancelled() || credit.isCancelled())
+        if (credit.isCancelled())
             return false;
 
         // Событие могло изменить сумму: записываем фактические значения.
@@ -841,9 +842,8 @@ public class Queried {
     }
 
     static void doInterest(final String query, LinkedHashMap<String, HashMap<String, Object>> queries) {
-        final Object[][] parameters = new Object[queries.size()][2];
+        final List<Object[]> parameters = new ArrayList<Object[]>();
 
-        int i = 0;
         for(String name: queries.keySet()) {
             double balance = (Double) queries.get(name).get("balance");
             double original = 0.0, gain = 0.0, loss = 0.0;
@@ -857,10 +857,7 @@ public class Queried {
 
             // We are using a query for MySQL
             if(!useInventoryDB() && !useMiniDB() && !useOrbDB()) {
-                parameters[i][0] = balance;
-                parameters[i][1] = name.toLowerCase(Locale.US);
-
-                i++;
+                parameters.add(new Object[] { balance, name.toLowerCase(Locale.US) });
                 applied = true;
             } else if(useMiniDB()) {
                 if(!hasAccount(name))
@@ -917,7 +914,8 @@ public class Queried {
                         Connection c = iConomy.Database.getConnection();
 
                         try{
-                            run.batch(c, query, parameters);
+                            run.batch(c, query,
+                                    parameters.toArray(new Object[parameters.size()][]));
                         } catch (SQLException ex) {
                             Common.warn("[iCo] Error with batching: " + ex);
                         } finally {
@@ -1070,6 +1068,10 @@ public class Queried {
     }
 
     static void setStatus(String name, int status) {
+        // Публичный API не должен писать произвольный код: /money top
+        // считает скрытым только статус 1.
+        if(status != 0 && status != 1)
+            status = 0;
         if(!hasAccount(name))
             return;
 

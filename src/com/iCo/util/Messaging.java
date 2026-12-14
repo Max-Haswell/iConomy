@@ -62,9 +62,17 @@ public class Messaging {
         // Один проход: значение +name не должно повторно подставляться как
         // +amount, если такой ключ тоже есть в карте аргументов.
         Map<String, Object> aliases = new HashMap<String, Object>();
-        for(Map.Entry<String, Object> entry: arguments.entrySet())
-            for(String alias: entry.getKey().split(","))
-                aliases.put(alias.trim(), entry.getValue());
+        for(Map.Entry<String, Object> entry: arguments.entrySet()) {
+            if(entry.getKey() == null)
+                continue;
+            for(String alias: entry.getKey().split(",")) {
+                String key = alias.trim();
+                if(!key.isEmpty())
+                    aliases.put(key, entry.getValue());
+            }
+        }
+        if(aliases.isEmpty())
+            return original;
 
         Matcher matcher = TEMPLATE_VARIABLE.matcher(original);
         StringBuffer out = new StringBuffer();
@@ -98,7 +106,9 @@ public class Messaging {
         int length = Math.min(arguments.length, points.length);
         Map<String, Object> aliases = new HashMap<String, Object>();
         List<String> keys = new ArrayList<String>();
-        for (int i = 0; i < length; i++)
+        for (int i = 0; i < length; i++) {
+            if(arguments[i] == null || points[i] == null)
+                continue;
             for (String alias : String.valueOf(arguments[i]).split(",")) {
                 String key = alias.trim();
                 if(key.isEmpty())
@@ -107,6 +117,7 @@ public class Messaging {
                     keys.add(key);
                 aliases.put(key, points[i]);
             }
+        }
 
         if(keys.isEmpty())
             return original;

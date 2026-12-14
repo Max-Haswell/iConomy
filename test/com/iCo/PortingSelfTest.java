@@ -7,6 +7,7 @@ import com.iCo.IO.mini.Arguments;
 import com.iCo.IO.mini.Mini;
 import com.iCo.IO.mini.file.Manager;
 import com.iCo.command.Parser;
+import com.iCo.system.Account;
 import com.iCo.system.Queried;
 import com.iCo.system.Transactions;
 import com.iCo.system.events.HoldingsUpdate;
@@ -15,7 +16,9 @@ import com.iCo.util.Messaging;
 import com.iCo.util.nbt.ByteArrayTag;
 import com.iCo.util.nbt.ByteTag;
 import com.iCo.util.nbt.CompoundTag;
+import com.iCo.util.nbt.IntArrayTag;
 import com.iCo.util.nbt.ListTag;
+import com.iCo.util.nbt.LongArrayTag;
 import com.iCo.util.nbt.NBTConstants;
 import com.iCo.util.nbt.NBTInputStream;
 import com.iCo.util.nbt.NBTOutputStream;
@@ -30,10 +33,13 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import org.bukkit.command.CommandSender;
 import org.junit.Test;
@@ -45,8 +51,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * JUnit-проверки портирования, третьего (v7.16), четвёртого (v7.17)
- * и пятого (v7.18) аудитов. Не требуют
+ * JUnit-проверки портирования, третьего (v7.16), четвёртого (v7.17),
+ * пятого (v7.18) и шестого (v7.19) аудитов. Не требуют
  * Bukkit-сервера: тестируются только чистые Java-компоненты (MiNiDB, NBT,
  * форматирование, конфигурация, слой совместимости LWC).
  */
@@ -584,6 +590,253 @@ public class PortingSelfTest {
         } catch (InvalidUsage expected) {
             // Корректное поведение: команда не падает с NullPointerException.
         }
+    }
+
+    // -----------------------------------------------------------------
+    // Шестой полный аудит (v7.19)
+    // -----------------------------------------------------------------
+
+    @Test
+    public void readableSizeUsesBinaryThresholdAndFraction() {
+        assertEquals("1 KB", Common.readableSize(1024L));
+        assertEquals("2 KB", Common.readableSize(1536L));
+        assertEquals("1 MB", Common.readableSize(1024L * 1024L));
+    }
+
+    @Test
+    public void readableProfileUsesExactMetricThreshold() {
+        assertEquals("1 s", Common.readableProfile(TimeUnit.SECONDS.toNanos(1L)));
+        assertEquals("1 m", Common.readableProfile(TimeUnit.MINUTES.toNanos(1L)));
+    }
+
+    @Test
+    public void constantsRejectNonFiniteAndNullCurrencyNames() {
+        Constants.reset();
+        Constants.Nodes.Balance.setValue("NaN");
+        assertEquals(0.0, Constants.Nodes.Balance.getDouble(), 0.0);
+        Constants.Nodes.Major.setValue(Arrays.asList("Dollar", null, "Dollars"));
+        assertEquals(Arrays.asList("Dollar", "Dollars"),
+                Constants.Nodes.Major.getStringList());
+        Constants.reset();
+    }
+
+    @Test
+    public void messagingIgnoresNullAliases() {
+        LinkedHashMap<String, Object> args = new LinkedHashMap<String, Object>();
+        args.put(null, "X");
+        args.put("", "Y");
+        args.put(" , ", "Z");
+        assertEquals("+name", Messaging.argument("+name", args));
+        assertEquals("a", Messaging.argument("a",
+                new Object[] { null }, new Object[] { "X" }));
+        assertEquals("a", Messaging.argument("a",
+                new Object[] { "a" }, new Object[] { null }));
+    }
+
+    @Test
+    public void parserNormalizesWhitespaceAndRejectsExtraTokens() {
+        Parser parser = new Parser();
+        parser.add("/money +name", null);
+        parser.add("/money -t|top", null);
+
+        parser.save("  /money   Bob  ");
+        parser.parse();
+        assertEquals("Bob", parser.getString("name"));
+
+        parser.save("/money -t extra");
+        parser.parse();
+        assertNull(parser.getHandler());
+
+        parser.save("/money -t");
+        parser.parse();
+        assertEquals("/money -t|top", parser.found);
+    }
+
+    @Test
+    public void parserHandlerLookupIsLocaleIndependentAndNullSafe() {
+        Parser parser = new Parser();
+        Handler handler = new TestHandler();
+        parser.add("/Money +name", handler);
+        assertEquals(handler, parser.getHandler("money"));
+        assertNull(parser.getHandler(null));
+        assertEquals("", parser.new Argument("x", null).getStringValue());
+    }
+
+    @Test
+    public void accountWithUuidNameKeepsItsUuid() {
+        UUID id = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        assertEquals(id, new Account(id.toString()).getUniqueId());
+    }
+
+    @Test
+    public void miniKeysWithSpacesRoundTrip() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-space-key").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "accounts.mini");
+            Arguments row = new Arguments("Best Player");
+            row.setValue("balance", 30.0);
+            mini.addIndex(row);
+            mini.update();
+
+            List<String> lines = Files.readAllLines(
+                    new File(directory, "accounts.mini").toPath(), Charset.forName("UTF-8"));
+            assertTrue(lines.get(0).startsWith("best}+{player "));
+
+            Mini reopened = new Mini(directory.getPath(), "accounts.mini");
+            assertTrue(reopened.hasIndex("Best Player"));
+            assertEquals("30.0", reopened.getArguments("Best Player").getValue("balance"));
+            assertTrue(reopened.getIndices().containsKey("best player"));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void miniIndicesAreDecodedDeepCopies() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-deep-copy").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "accounts.mini");
+            Arguments row = new Arguments("Bob");
+            row.setValue("balance", 30.0);
+            mini.addIndex(row);
+
+            LinkedHashMap<String, Arguments> snapshot = mini.getIndices();
+            snapshot.get("bob").setValue("balance", 999.0);
+            snapshot.clear();
+            assertEquals("30.0", mini.getArguments("bob").getValue("balance"));
+            assertTrue(mini.hasIndex("bob"));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void miniConsecutiveSetArgumentKeepsBothChanges() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-two-sets").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "accounts.mini");
+            mini.addIndex(new Arguments("Bob"));
+            mini.setArgument("bob", "balance", 10.0);
+            mini.setArgument("bob", "status", 1);
+            mini.update();
+
+            Mini reopened = new Mini(directory.getPath(), "accounts.mini");
+            assertEquals("10.0", reopened.getArguments("bob").getValue("balance"));
+            assertEquals("1", reopened.getArguments("bob").getValue("status"));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void miniAcceptsAnyCollectionAndRekeysAddIndex() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-collections").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "accounts.mini");
+            mini.addIndex("Bob", new Arguments("Ann"));
+            mini.setArgument("bob", "list", Arrays.asList("a", "b"));
+            mini.setArgument("bob", "single", Collections.singletonList("x"));
+            mini.update();
+
+            Mini reopened = new Mini(directory.getPath(), "accounts.mini");
+            assertTrue(reopened.hasIndex("Bob"));
+            assertFalse(reopened.hasIndex("Ann"));
+            assertEquals("a,b", reopened.getArguments("bob").getValue("list"));
+            assertEquals("x", reopened.getArguments("bob").getValue("single"));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void miniReadFailureDoesNotEraseFile() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-read-fail").toFile();
+        try {
+            assertTrue(new File(directory, "accounts.mini").mkdir());
+            try {
+                new Mini(directory.getPath(), "accounts.mini");
+                fail("Нечитаемый accounts.mini должен останавливать загрузку");
+            } catch (IllegalStateException expected) {
+                // Корректное поведение: файл не перезаписывается пустой картой.
+            }
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void managerWriteToOtherFileKeepsStateAndAppendRefreshesIt() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-manager-state").toFile();
+        try {
+            Manager manager = new Manager(directory.getPath(), "a.mini", true);
+            assertTrue(manager.atomicWrite(Arrays.asList("first")));
+            assertTrue(manager.write("b.mini", "second"));
+            assertEquals(Arrays.asList("first"), manager.getLines());
+
+            assertTrue(manager.append("third"));
+            assertEquals(Arrays.asList("first", "third"), manager.getLines());
+            assertTrue(manager.write("fourth"));
+            assertEquals(Arrays.asList("fourth"), manager.getLines());
+            assertTrue(manager.remove("fourth"));
+            assertTrue(manager.getLines().isEmpty());
+            assertTrue(manager.read());
+            assertTrue(manager.getLines().isEmpty());
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void managerToleratesInvalidUtf8() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-bad-utf8").toFile();
+        try {
+            File file = new File(directory, "accounts.mini");
+            Files.write(file.toPath(), new byte[] {
+                    'B', 'o', 'b', ' ', 'b', 'a', 'l', 'a', 'n', 'c', 'e', ':', '1', '\n',
+                    (byte) 0xFF, 'X', '\n'
+            });
+            Manager manager = new Manager(directory.getPath(), "accounts.mini", false);
+            assertTrue(manager.read());
+            assertEquals("Bob balance:1", manager.getLines().get(0));
+            assertEquals(2, manager.getLines().size());
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void argumentsSingleElementArrayAndNullKey() {
+        Arguments row = new Arguments("Bob");
+        row.setValue("list", "solo");
+        assertTrue(Arrays.equals(new String[] { "solo" }, row.getArray("list")));
+        row.setValue(null, "ignored");
+        assertNull(row.getValue("null"));
+    }
+
+    @Test
+    public void nbtArrayTagsAndNullStringAreSafe() {
+        byte[] bytes = new byte[] { 1, 2 };
+        com.iCo.util.nbt.ByteArrayTag byteTag =
+                new com.iCo.util.nbt.ByteArrayTag("B", bytes);
+        bytes[0] = 9;
+        byteTag.getValue()[1] = 9;
+        assertEquals(1, byteTag.getValue()[0]);
+        assertEquals(2, byteTag.getValue()[1]);
+
+        int[] ints = new int[] { 1, 2 };
+        IntArrayTag intTag = new IntArrayTag("I", ints);
+        ints[0] = 9;
+        intTag.getValue()[1] = 9;
+        assertEquals(1, intTag.getValue()[0]);
+        assertEquals(2, intTag.getValue()[1]);
+
+        long[] longs = new long[] { 1L, 2L };
+        LongArrayTag longTag = new LongArrayTag("L", longs);
+        longs[0] = 9L;
+        longTag.getValue()[1] = 9L;
+        assertEquals(1L, longTag.getValue()[0]);
+        assertEquals(2L, longTag.getValue()[1]);
+        assertEquals("", new StringTag("S", null).getValue());
     }
 
     private static final class TestHandler extends Handler {

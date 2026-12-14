@@ -191,10 +191,13 @@ public class Common {
             size = 0;
 
         // Раньше на очень больших размерах индекс выходил за границы массива.
-        for (i = 0; i < units.length - 1 && size > mod; i++)
-            size /= mod;
+        // Целочисленное деление теряло дробь, а порог > 1024 показывал
+        // ровно 1 KiB как «1024 B».
+        double value = (double) size;
+        for (i = 0; i < units.length - 1 && value >= mod; i++)
+            value /= mod;
 
-        return Math.round(size) + " " + units[i];
+        return Math.round(value) + " " + units[i];
     }
 
     public static String readableProfile(long time) {
@@ -205,7 +208,7 @@ public class Common {
             time = 0;
         long current = TimeUnit.MILLISECONDS.convert(time, TimeUnit.NANOSECONDS);
 
-        for(i = 0; i < metric.length && current > metric[i]; i++)
+        for(i = 0; i < metric.length && current >= metric[i]; i++)
             current /= metric[i];
 
         return current + " " + units[i] + ((current > 1 && i > 1) ? "s" : "");

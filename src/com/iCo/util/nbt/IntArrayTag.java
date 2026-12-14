@@ -14,12 +14,12 @@ public final class IntArrayTag extends Tag {
 
     public IntArrayTag(String name, int[] value) {
         super(name);
-        this.value = value;
+        this.value = value == null ? new int[0] : value.clone();
     }
 
     @Override
     public int[] getValue() {
-        return value;
+        return value.clone();
     }
 
     @Override

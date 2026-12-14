@@ -15,7 +15,7 @@
 | Проект | Ветка | Роль | Ключевая версия |
 |---|---|---|---|
 | [HaswellCore](https://github.com/Max-Haswell/HaswellCore) | `arena/26aeb1cc-crucible-haswell` | Серверное ядро: форк Crucible/Thermos, CraftBukkit + Forge для MC 1.7.10. **Содержит собственные исходники Bukkit API** (`bukkit/`) | `org.bukkit:bukkit:1.7.9-R0.3-SNAPSHOT`, CraftBukkit `v1_7_R4` |
-| [LWC](https://github.com/Max-Haswell/LWC) | `arena/8f1b5ccc-lwc` | Защита сундуков/печей; списывает деньги за защиты, проверяет права | `4.6.36`, `spigot-api:1.8.8-R0.1-SNAPSHOT`, VaultAPI 1.7 |
+| [LWC](https://github.com/Max-Haswell/LWC) | `arena/8f1b5ccc-lwc` | Защита сундуков/печей; списывает деньги за защиты, проверяет права | `4.6.38`, `spigot-api:1.8.8-R0.1-SNAPSHOT`, VaultAPI 1.7 |
 | [PermissionsEx](https://github.com/Max-Haswell/PermissionsEx) | `arena/324fa2da-permissionsex` | Права игроков/групп; реализует SuperPerms | `ru.tehkode:PermissionsEx` (`${revision}`), `bukkit:1.8.8-R0.1-SNAPSHOT` |
 
 Сам iConomy: `com.iCo`, `main: com.iCo.iConomy`, команда `/money` (алиасы `iConomy`, `iCo`),
@@ -190,6 +190,7 @@ bash .github/scripts/check-compatibility.sh
 
 | Релиз | Что сделано |
 |---|---|
+| `v7.19` | Шестой полный аудит ([AUDIT-6.md](AUDIT-6.md)): 58 групп исправлений, 16 JUnit-тестов (всего 55), защита имён MiNiDB, порядок NBT, события до записи, UUID-счета Vault, импорт без удалённых счетов и раздел регрессий в checker. |
 | `v7.18` | Пятый полный аудит ([AUDIT-5.md](AUDIT-5.md)): 46 групп исправлений, 13 JUnit-тестов, защитные копии MiNiDB/NBT, сохранение суммы перевода, hex-цвета, канонический SQL-импорт и 54 новые проверки контракта. |
 | `v7.17` | Четвёртый полный аудит ([AUDIT-4.md](AUDIT-4.md)): стандартный `Cancellable`, ANSI только консоли, метки удаления InventoryDB/OrbDB, JDBC-URL, UUID `.dat`, одиночный разбор шаблонов, 10 JUnit-тестов и раздел регрессий в checker. |
 | `v7.16` | Третий полный аудит ([AUDIT-3.md](AUDIT-3.md)): 30 групп исправлений, 17 JUnit-тестов и 38 проверок контракта. |
@@ -200,6 +201,20 @@ bash .github/scripts/check-compatibility.sh
 | `v7.12` | Формат git-тегов приведён к `v7.N`: переименованы все опубликованные теги, обновлены автоматический счётчик версий, workflow, release notes, документация и проверка контракта. Имя JAR-ассета оставлено прежним. |
 | `v7.11` | Повторный аудит кода ([AUDIT.md](AUDIT.md)): 23 исправления — отрицательные суммы команд, атомарный перевод `/money pay`, ложный `false` при создании SQL-счета, форматирование валюты, проценты на H2/PostgreSQL, `/money empty` на SQLite, конверсия 5.x → 6.x, защита от битого NBT, успешные `return true` в командах, узлы прав `iConomy.*`. Разрыв с PEX устранён; в CI осталось 2 предупреждения (Vault и адаптер LWC). |
 | `v7.5` | Устранены все найденные разрывы с HaswellCore: драйверы в JAR без сетевой загрузки, безопасная работа с NBT 1.7.10/Forge, главный поток Bukkit вместо фоновых `Timer`, демон-потоки, отказ от глобальной локали и мёртвой зависимости Permissions 2.7.4, корректное отключение при ошибке БД, фикс конфигов и вечного цикла в `/money top`. |
+
+
+### Контракт LWC 4.6.38 (`v7.19`)
+
+В ветке LWC удалены отдельные адаптеры iConomy 5/6: теперь один
+`iConomyCurrency` выбирается по `resolvePlugin("iConomy")` и обращается к слою
+`com.iCo6.*` только через reflection. Он ожидает
+`com.iCo6.system.Accounts#get(String)`, `Account#getHoldings()`,
+`Holdings#getBalance/hasEnough/add/subtract`, `com.iCo6.iConomy#format(double)`
+и `com.iCo6.Constants$Nodes.Major.getStringList()`. Все перечисленные методы
+присутствуют в iConomy; проверки добавлены в
+[`.github/scripts/check-compatibility.sh`](.github/scripts/check-compatibility.sh).
+Если Vault установлен, LWC по-прежнему использует `VaultCurrency`, а iConomy
+регистрирует `Economy` через `VaultBridge`.
 
 ---
 
@@ -249,4 +264,19 @@ UUID-файлов InventoryDB, знака `HoldingsUpdate.setAmount()`, null-и�
 кеш `InventoryDB`, слоты основного инвентаря и канонические числа
 `tools/import-mini.py`. Проверка обязательна для каждого push и блокирует
 публикацию при нарушении контракта. Полный прогон перед `v7.18`:
+**0 DRIFT / 0 WARN**.
+
+---
+
+## 11. Регрессии, закреплённые в `v7.19`
+
+Шестой аудит ([AUDIT-6.md](AUDIT-6.md)) добавил в
+[`.github/scripts/check-compatibility.sh`](.github/scripts/check-compatibility.sh)
+раздел «Регрессии, закрытые шестым аудитом (v7.19)»: проверки канонических
+ключей MiNiDB, отказа стирать нечитаемый файл, глубоких копий индексов,
+события `AccountCreation` до записи, нормализации статуса, батча процентов,
+защитных копий массивов NBT, уникального временного файла `players/*.dat`,
+меток `removed:1` в `tools/import-mini.py`, запрета `toLowerCase()` без
+`Locale.US` и NBT round-trip на JDK 8. Проверка обязательна для каждого push
+и блокирует публикацию при нарушении контракта. Полный прогон перед `v7.19`:
 **0 DRIFT / 0 WARN**.

@@ -67,7 +67,7 @@ def split_subject(subject):
 
 def cell(text):
     """Экранирует всё, что может сломать таблицу Markdown."""
-    return text.replace('|', r'\|').replace('\n', ' ').strip()
+    return text.replace('|', r'\|').replace('\r', ' ').replace('\n', ' ').strip()
 
 
 def changed_files(sha):

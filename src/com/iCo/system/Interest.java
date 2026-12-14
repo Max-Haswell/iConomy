@@ -44,8 +44,7 @@ public class Interest implements Runnable {
         double cutoff = Constants.Nodes.InterestCutoff.getDouble(),
                percentage = Constants.Nodes.InterestPercentage.getDouble(),
                min = Constants.Nodes.InterestMin.getDouble(),
-               max = Constants.Nodes.InterestMax.getDouble(),
-               amount = 0.0;
+               max = Constants.Nodes.InterestMax.getDouble();
         
         String table = Queried.safeTableName(Constants.Nodes.DatabaseTable.toString());
         String query = "UPDATE " + table + " SET balance = ? WHERE username = ?";
@@ -68,6 +67,7 @@ public class Interest implements Runnable {
             }
 
             LinkedHashMap<String, Object> data = new LinkedHashMap<String, Object>();
+            double amount = 0.0;
 
             try {
                 if(percentage != 0.0) {

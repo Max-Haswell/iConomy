@@ -107,8 +107,13 @@ public class Database {
     /** Возвращает первый реально загрузившийся класс драйвера. */
     public static String availableDriverClass(String type) {
         for(String className : driverClasses(type))
-            if(DbUtils.loadDriver(className))
-                return className;
+            try {
+                if(DbUtils.loadDriver(className))
+                    return className;
+            } catch (LinkageError | RuntimeException ex) {
+                Common.warn("[iCo] JDBC-драйвер " + className
+                        + " загрузился с ошибкой: " + ex);
+            }
         return null;
     }
 
