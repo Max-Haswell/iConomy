@@ -207,14 +207,7 @@ notes = """## Внесённые изменения
 2. Положите файл в папку `plugins/` вашего сервера.
 3. Удалите предыдущую версию `iConomy-v7.*.jar`, если она имеется.
 4. Перезапустите сервер HaswellCore.
-
-> **Состав релиза:** только JAR — архив исходников и `SHA256SUMS` не публикуются.
-> JDBC-драйверы H2 / SQLite / MySQL / PostgreSQL уже упакованы внутрь JAR:
-> дополнительные библиотеки и доступ к интернету на сервере не требуются.
-
-Правило версионирования: [RELEASING.md](https://github.com/{repo}/blob/arena/3a7abda5-iconomy/RELEASING.md) ·
-Контракт совместимости: [COMPATIBILITY.md](https://github.com/{repo}/blob/arena/3a7abda5-iconomy/COMPATIBILITY.md)
-""".format(rows='\n'.join(rows), V=V, repo=REPO)
+""".format(rows='\n'.join(rows), V=V)
 
 with open(OUTPUT, 'w', encoding='utf-8') as handle:
     handle.write(notes)

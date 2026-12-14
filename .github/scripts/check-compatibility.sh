@@ -162,6 +162,8 @@ expect_local "компаратор балансов без потери точн
 expect_local "единый шаблон release notes" ".github/scripts/release-notes.py" "## Внесённые изменения"
 expect_local "CI использует шаблон release notes" ".github/workflows/release.yml" "python3 .github/scripts/release-notes.py"
 expect_local "заголовок релиза в стиле Haswell" ".github/workflows/release.yml" '--title "iConomy ${V}"'
+forbid_local "в release notes нет блока «Состав релиза»" ".github/scripts/release-notes.py" "Состав релиза"
+forbid_local "в release notes нет ссылок на документацию внизу" ".github/scripts/release-notes.py" "Правило версионирования:"
 expect_local "H2 в JAR" "pom.xml" "<artifactId>h2</artifactId>"
 expect_local "SQLite-драйвер в JAR" "pom.xml" "<artifactId>sqlite-jdbc</artifactId>"
 expect_local "MySQL-драйвер в JAR" "pom.xml" "<artifactId>mysql-connector-j</artifactId>"
