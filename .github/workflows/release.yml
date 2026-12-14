@@ -5,6 +5,7 @@ name: Auto release
 #   минорная часть увеличивается на 1 (7.1 -> 7.2 -> ... -> 7.10 -> ...).
 #   Номер берётся из git-тегов iConomy-v7.N, а не из файла в репозитории,
 #   чтобы автоматический коммит версии не порождал бесконечный цикл релизов.
+#   В релиз публикуется ТОЛЬКО JAR: архив исходников и SHA256SUMS не нужны.
 
 on:
   push:
@@ -94,17 +95,6 @@ jobs:
             echo "::error::версия в plugin.yml не совпадает с ${V}"; cat /tmp/plugin.yml; exit 1;
           }
 
-      - name: Package artifacts
-        env:
-          V: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          cp "target/iConomy-v${V}.jar" "iConomy-v${V}.jar"
-          zip -qr "iConomy-v${V}-sources.zip" \
-            src pom.xml build.xml Readme.md ANALYSIS.md RELEASING.md .github
-          sha256sum "iConomy-v${V}.jar" "iConomy-v${V}-sources.zip" > SHA256SUMS
-          cat SHA256SUMS
-
       - name: Generate release notes
         env:
           V: ${{ steps.version.outputs.version }}
@@ -130,11 +120,9 @@ jobs:
             fi
             echo
             echo
-            echo "### Артефакты"
+            echo "### Артефакт"
             echo
             echo "- \`iConomy-v${V}.jar\` — собранный плагин (Bukkit 1.7.9 / Java 8)"
-            echo "- \`iConomy-v${V}-sources.zip\` — исходники и конфигурации"
-            echo "- \`SHA256SUMS\` — контрольные суммы"
             echo
             echo "Нумерация: \`iConomy-v7.1\` -> \`iConomy-v7.2\` -> … (см. RELEASING.md)."
           } > RELEASE_NOTES.md
@@ -147,9 +135,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "${TAG}" \
-            "iConomy-v${V}.jar" \
-            "iConomy-v${V}-sources.zip" \
-            SHA256SUMS \
+            "target/iConomy-v${V}.jar" \
             --target "${GITHUB_SHA}" \
             --title "${TAG}" \
             --notes-file RELEASE_NOTES.md
@@ -160,4 +146,4 @@ jobs:
         run: |
           echo "### Опубликован ${TAG}" >> "${GITHUB_STEP_SUMMARY}"
           echo "" >> "${GITHUB_STEP_SUMMARY}"
-          echo "Сборка, JAR, архив исходников и SHA256SUMS прикреплены к релизу." >> "${GITHUB_STEP_SUMMARY}"
+          echo "К релизу прикреплён только JAR." >> "${GITHUB_STEP_SUMMARY}"
