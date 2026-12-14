@@ -11,8 +11,15 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+
+import org.bukkit.entity.Player;
 
 public class Common {
 
@@ -214,5 +221,48 @@ public class Common {
         String text = writer.toString().trim();
         text = text.replace("\r\n", " ").replace("\n", " ");
         return text.trim();
+    }
+
+    /**
+     * Список онлайн-игроков, не зависящий от версии Bukkit API.
+     *
+     * <p>Плагин компилируется против Bukkit 1.7.9-R0.2, где
+     * {@code Server.getOnlinePlayers()} возвращает {@code Player[]}. Ядро
+     * HaswellCore (Bukkit 1.7.9-R0.3-SNAPSHOT / CraftBukkit 1.7.10) объявляет
+     * тот же метод как {@code Collection<? extends Player>}, а старый вариант
+     * оставляет под именем {@code _INVALID_getOnlinePlayers()}. Прямой вызов
+     * из скомпилированного плагина приводит к {@code NoSuchMethodError} на
+     * ядре, поэтому метод резолвится рефлексией и понимает оба варианта.</p>
+     *
+     * @return онлайн-игроки; пустой список, если получить их не удалось
+     */
+    @SuppressWarnings("unchecked")
+    public static List<Player> onlinePlayers() {
+        if (iConomy.Server != null) {
+            try {
+                Method method = iConomy.Server.getClass().getMethod("getOnlinePlayers");
+                Object result = method.invoke(iConomy.Server);
+
+                if (result instanceof Player[])
+                    return Arrays.asList((Player[]) result);
+
+                if (result instanceof Collection)
+                    return new ArrayList<Player>((Collection<Player>) result);
+            } catch (Exception ex) {
+                // Пробуем запасной метод ниже.
+            }
+
+            try {
+                Method legacy = iConomy.Server.getClass().getMethod("_INVALID_getOnlinePlayers");
+                Object result = legacy.invoke(iConomy.Server);
+
+                if (result instanceof Player[])
+                    return Arrays.asList((Player[]) result);
+            } catch (Exception ex) {
+                // Сервер не предоставляет ни одного варианта API.
+            }
+        }
+
+        return Collections.emptyList();
     }
 }

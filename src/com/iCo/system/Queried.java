@@ -6,6 +6,7 @@ import com.iCo.iConomy;
 import com.iCo.IO.mini.Arguments;
 import com.iCo.IO.mini.Mini;
 import com.iCo.util.Thrun;
+import com.iCo.util.Common;
 
 import com.iCo.util.org.apache.commons.dbutils.DbUtils;
 import com.iCo.util.org.apache.commons.dbutils.QueryRunner;
@@ -116,7 +117,7 @@ public class Queried {
                 accounts.addAll(inventory.getAllPlayers());
 
             if (useOrbDB())
-                for(Player p: iConomy.Server.getOnlinePlayers())
+                for(Player p: Common.onlinePlayers())
                     accounts.add(p.getName());
 
             accounts.addAll(database.getIndices().keySet());
@@ -154,7 +155,7 @@ public class Queried {
                 total.addAll(inventory.getAllPlayers());
 
             if (useOrbDB())
-                for(Player p: iConomy.Server.getOnlinePlayers())
+                for(Player p: Common.onlinePlayers())
                     total.add(p.getName());
 
             total.addAll(database.getIndices().keySet());
@@ -537,12 +538,12 @@ public class Queried {
             database.update();
 
             if (useInventoryDB())
-                for(Player p: iConomy.Server.getOnlinePlayers())
+                for(Player p: Common.onlinePlayers())
                     if(inventory.dataExists(p.getName()) && inventory.getBalance(p.getName()) == Constants.Nodes.Balance.getDouble())
                         inventory.setBalance(p.getName(), 0);
 
             if (useOrbDB())
-                for(Player p: iConomy.Server.getOnlinePlayers())
+                for(Player p: Common.onlinePlayers())
                     if(p.getExp() == Constants.Nodes.Balance.getDouble())
                         p.setExp(0);
 
@@ -578,12 +579,12 @@ public class Queried {
             database.update();
 
             if (useInventoryDB())
-                for(Player p: iConomy.Server.getOnlinePlayers())
+                for(Player p: Common.onlinePlayers())
                     if(inventory.dataExists(p.getName()))
                         inventory.setBalance(p.getName(), 0);
 
             if (useOrbDB())
-                for(Player p: iConomy.Server.getOnlinePlayers())
+                for(Player p: Common.onlinePlayers())
                     p.setExp(0);
 
             return;

@@ -29,3 +29,4 @@ mvn -B clean package -DskipTests
 
 - [ANALYSIS.md](ANALYSIS.md) — анализ кода: архитектура, дефекты, безопасность, план исправлений.
 - [RELEASING.md](RELEASING.md) — политика автоматических релизов и версионирования.
+- [COMPATIBILITY.md](COMPATIBILITY.md) — совместимость с HaswellCore, LWC и PermissionsEx (обязательная проверка при изменениях).

@@ -172,6 +172,9 @@ Bukkit (onCommand / PlayerJoinEvent)
 | Нет `LICENSE`, `NOTICE` для 22 файлов Apache-2.0 и NBT-классов без заголовков | корень репозитория |
 | `Readme.md` — одна строка; нет описания команд, конфигурации, миграции, тестов, CI | `Readme.md` |
 
+Совместимость с целевой экосистемой проекта (HaswellCore / LWC / PermissionsEx), включая
+бинарный разрыв `getOnlinePlayers()` с ядром, разобрана в **[COMPATIBILITY.md](COMPATIBILITY.md)**.
+
 **Совместимость с современными серверами (1.13+/Java 17+): отсутствует.**
 
 - `Server.getOnlinePlayers()` в 1.7.9 возвращает `Player[]`, в новых версиях — `Collection` → `NoSuchMethodError` (`Interest.java:31`, `Queried.java`, `InventoryDB`).

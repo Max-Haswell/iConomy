@@ -6,6 +6,7 @@ name: Auto release
 #   Номер берётся из git-тегов iConomy-v7.N, а не из файла в репозитории,
 #   чтобы автоматический коммит версии не порождал бесконечный цикл релизов.
 #   В релиз публикуется ТОЛЬКО JAR: архив исходников и SHA256SUMS не нужны.
+#   Перед сборкой проверяется контракт совместимости (COMPATIBILITY.md).
 
 on:
   push:
@@ -71,6 +72,9 @@ jobs:
           echo "version=${V}" >> "${GITHUB_OUTPUT}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "Следующий релиз: ${TAG}"
+
+      - name: Compatibility check (HaswellCore / LWC / PermissionsEx)
+        run: bash .github/scripts/check-compatibility.sh
 
       - name: Build JAR
         env:

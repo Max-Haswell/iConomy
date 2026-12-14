@@ -5,6 +5,7 @@ import org.bukkit.entity.Player;
 
 import com.iCo.iConomy;
 import com.iCo.util.Template;
+import com.iCo.util.Common;
 
 import java.text.DecimalFormat;
 import java.util.LinkedHashMap;
@@ -28,8 +29,8 @@ public class Interest extends TimerTask {
         LinkedHashMap<String, HashMap<String, Object>> queries = new LinkedHashMap<String, HashMap<String, Object>>();
 
         if(Constants.Nodes.InterestOnline.getBoolean()) {
-            Player[] player = iConomy.Server.getOnlinePlayers();
-            
+            List<Player> player = Common.onlinePlayers();
+
             for(Player p : player) {
                 players.add(p.getName());
             }
