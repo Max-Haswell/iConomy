@@ -45,7 +45,8 @@ public class PortingSelfTest {
         Arguments row = new Arguments("Best Player");
         row.setValue("balance", 30.0);
         assertEquals("30.0", row.getValue("balance"));
-        assertTrue(row.toString().contains("Best"));
+        assertEquals("best player", row.getKey());
+        assertTrue(row.toString().contains("balance:30.0"));
     }
 
     @Test

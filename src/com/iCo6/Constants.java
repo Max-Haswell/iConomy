@@ -11,31 +11,39 @@ import java.util.List;
  * выбирает адаптер {@code iConomy6Currency} и без этих классов молча
  * остаётся с {@code NoCurrency}. Обёртки не хранят состояние и читают
  * актуальные значения из {@code com.iCo.Constants.Nodes}.
+ *
+ * <p>В iConomy 6 {@code Constants.Nodes} был перечислением, поэтому адаптер LWC
+ * пишет {@code Constants.Nodes.Major.getStringList()}. Здесь сохранена ровно
+ * та же цепочка имён: {@code Nodes.Major} — статическое поле вложенного класса.
  */
 public final class Constants {
     private Constants() { }
 
-    /** В iConomy 6 {@code Nodes.Major} — объект с методом getStringList(). */
     public static final class Nodes {
-        private final com.iCo.Constants.Nodes delegate;
+        private Nodes() { }
 
-        private Nodes(com.iCo.Constants.Nodes delegate) {
-            this.delegate = delegate;
-        }
+        public static final Entry Major = new Entry(com.iCo.Constants.Nodes.Major);
+        public static final Entry Minor = new Entry(com.iCo.Constants.Nodes.Minor);
 
-        public List<String> getStringList() {
-            List<String> result = new ArrayList<String>();
-            for(String item : delegate.getStringList())
-                result.add(item);
-            return result;
-        }
+        /** Аналог одной константы перечисления Nodes из iConomy 6. */
+        public static final class Entry {
+            private final com.iCo.Constants.Nodes delegate;
 
-        @Override
-        public String toString() {
-            return delegate.toString();
+            private Entry(com.iCo.Constants.Nodes delegate) {
+                this.delegate = delegate;
+            }
+
+            public List<String> getStringList() {
+                List<String> result = new ArrayList<String>();
+                for(String item : delegate.getStringList())
+                    result.add(item);
+                return result;
+            }
+
+            @Override
+            public String toString() {
+                return delegate.toString();
+            }
         }
     }
-
-    public static final Nodes Major = new Nodes(com.iCo.Constants.Nodes.Major);
-    public static final Nodes Minor = new Nodes(com.iCo.Constants.Nodes.Minor);
 }
