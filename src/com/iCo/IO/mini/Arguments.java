@@ -40,7 +40,7 @@ public class Arguments {
     }
 
     public boolean hasKey(Object key) {
-        return this.values.containsKey(parseKey(key));
+        return this.values.containsKey(this.encode(parseKey(key)));
     }
 
     public void setValue(String key, Object value) {
@@ -48,7 +48,9 @@ public class Arguments {
     }
 
     public String getValue(String key) {
-        return this.decode(this.values.get(parseKey(key)));
+        // setValue() кодирует пробелы в ключе; поиск по сырому ключу всегда
+        // давал null для таких записей.
+        return this.decode(this.values.get(this.encode(parseKey(key))));
     }
 
     /** Числовые геттеры сообщают об отсутствии ключа предсказуемым исключением. */
@@ -87,9 +89,8 @@ public class Arguments {
         String value = this.getValue(key);
 
         if(value == null || !value.contains(Dict.ARRAY_SPLIT)) return null;
-        if(value.split(Dict.ARRAY_SPLIT) == null) return null;
-
-        return this.trim(value.split(Dict.ARRAY_SPLIT));
+        // split без limit отбрасывал пустой последний элемент ("a,b," -> 2).
+        return this.trim(value.split(Dict.ARRAY_SPLIT, -1));
     }
 
     private String[] trim(String[] values) {

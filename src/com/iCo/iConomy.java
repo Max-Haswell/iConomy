@@ -310,7 +310,9 @@ public class iConomy extends JavaPlugin {
         // (HaswellCore) небезопасно; к тому же не-demон Timer вешал stop сервера.
         if(Constants.Nodes.Interest.getBoolean()) {
             long seconds = Math.max(1L, Constants.Nodes.InterestTime.getLong());
-            long ticks = seconds * 20L;
+            // Long.MAX_VALUE * 20 давал отрицательный период и исключение
+            // планировщика Bukkit; ограничиваем до максимального числа тиков.
+            long ticks = Math.min(seconds, Long.MAX_VALUE / 20L) * 20L;
             InterestTask = getServer().getScheduler().runTaskTimer(
                     this, new Interest(directory.getPath()), ticks, ticks);
         }

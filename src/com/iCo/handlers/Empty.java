@@ -30,7 +30,7 @@ public class Empty extends Handler {
 
         Accounts.empty();
 
-        String tag = template.raw(Template.Node.TAG_MONEY);
+        String tag = template.tag();
         template.set(Template.Node.ACCOUNTS_EMPTY);
         Messaging.send(sender, tag + template.parseRaw());
 

@@ -188,13 +188,21 @@ public class Parser {
 
     public ArrayList<Object> parse() {
         this.found = "";
+        this.arguments = new LinkedHashMap<String, Object>();
 
         if (message_split == null || message_split.length == 0) {
             return new ArrayList<Object>();
         }
 
+        // Аргументы каждой команды собираются отдельно: раньше неудачные
+        // шаблоны оставляли свои +name/+amount в общей карте, и /money top
+        // получал в аргументах строку "-t" вместо ника.
+        LinkedHashMap<String, Object> fallback = null;
+
         for (String command : commands.keySet()) {
             String[] command_split = commands.get(command);
+            LinkedHashMap<String, Object> candidate = new LinkedHashMap<String, Object>();
+            boolean matched = true;
             boolean foundCommand = false;
             int location = 0;
 
@@ -207,7 +215,10 @@ public class Parser {
                 boolean found = false;
 
                 if (section.startsWith(BASE) || section.startsWith(COMMAND)) {
-                    if (message_split.length <= location) break;
+                    if (message_split.length <= location) {
+                        matched = false;
+                        break;
+                    }
 
                     if (split) {
                         for (String against : variable.split(CSPLIT)) {
@@ -215,10 +226,8 @@ public class Parser {
                                     || (section.startsWith(COMMAND) ? symbol + against : symbol + against).equalsIgnoreCase(message_split[location])) {
                                 found = true;
 
-                                if(section.startsWith(COMMAND)) {
-                                    this.found = command;
+                                if(section.startsWith(COMMAND))
                                     foundCommand = true;
-                                }
                                 break;
                             }
                         }
@@ -227,39 +236,52 @@ public class Parser {
                                 || (section.startsWith(COMMAND) ? section : section).equalsIgnoreCase(message_split[location])) {
                             found = true;
 
-                            if(section.startsWith(COMMAND)) {
-                                this.found = command;
+                            if(section.startsWith(COMMAND))
                                 foundCommand = true;
-                            }
                         }
                     }
 
-                    if(!found) break;
+                    if(!found) {
+                        matched = false;
+                        break;
+                    }
                 }
 
                 if (section.startsWith(VARIABLE)) {
                     String key = variableKey(variable);
                     if (message_split.length <= location)
-                        arguments.put(key, variableDefault(variable));
+                        candidate.put(key, variableDefault(variable));
                     else
-                        arguments.put(key, message_split[location]);
+                        candidate.put(key, message_split[location]);
                 }
 
                 if (section.startsWith(ENDVARIABLE)) {
                     String key = variableKey(variable);
                     if (message_split.length <= location)
-                        arguments.put(key, variableDefault(variable));
+                        candidate.put(key, variableDefault(variable));
                     else
-                        arguments.put(key, combine(location, message_split, " "));
+                        candidate.put(key, combine(location, message_split, " "));
                 }
 
                 ++location;
             }
 
-            if (foundCommand) break;
+            if(!matched)
+                continue;
+            if(foundCommand) {
+                this.found = command;
+                this.arguments = candidate;
+                return new ArrayList<Object>(candidate.values());
+            }
+            // Шаблон без подкоманды (/money +name) используется обработчиком
+            // по умолчанию, но не должен затирать аргументы найденной команды.
+            if(fallback == null)
+                fallback = candidate;
         }
 
-        return new ArrayList(arguments.values());
+        if(fallback != null)
+            this.arguments = fallback;
+        return new ArrayList<Object>(this.arguments.values());
     }
 
     public LinkedHashMap<String, Argument> getArguments() {
@@ -315,7 +337,7 @@ public class Parser {
         if(builder.length() == 0)
             return "";
 
-        builder.deleteCharAt(builder.length() - seperator.length()); // remove
+        builder.delete(builder.length() - seperator.length(), builder.length());
         return builder.toString();
     }
 

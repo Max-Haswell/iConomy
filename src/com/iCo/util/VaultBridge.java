@@ -10,6 +10,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import org.bukkit.OfflinePlayer;
 import org.bukkit.plugin.ServicePriority;
@@ -149,8 +150,20 @@ public final class VaultBridge {
     private static String accountName(Object[] args) {
         if(args == null || args.length == 0 || args[0] == null)
             return null;
-        if(args[0] instanceof OfflinePlayer)
-            return ((OfflinePlayer) args[0]).getName();
+        if(args[0] instanceof OfflinePlayer) {
+            OfflinePlayer offline = (OfflinePlayer) args[0];
+            String name = offline.getName();
+            if(name != null && !name.trim().isEmpty())
+                return name;
+            // Современные OfflinePlayer могут не знать ник: используем UUID,
+            // иначе Vault получал бы счёт с именем "null".
+            try {
+                UUID id = offline.getUniqueId();
+                return id == null ? null : id.toString();
+            } catch (Throwable ex) {
+                return null;
+            }
+        }
         return String.valueOf(args[0]);
     }
 
@@ -169,6 +182,9 @@ public final class VaultBridge {
         boolean exists = accounts.exists(account);
         if(name.equals("has") && args != null && args.length > 1) {
             double amount = amountArg(args);
+            // Отрицательная/неконечная сумма не должна превращаться в true.
+            if(!validAmount(amount))
+                return Boolean.FALSE;
             return Boolean.valueOf(exists
                     && accounts.get(account).getHoldings().hasEnough(amount));
         }

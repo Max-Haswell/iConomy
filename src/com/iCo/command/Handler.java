@@ -43,6 +43,8 @@ public abstract class Handler {
      * @param allowZero разрешить ноль (для `/money set`)
      */
     protected static double positiveAmount(Parser.Argument argument, boolean allowZero) throws InvalidUsage {
+        if(argument == null)
+            throw new InvalidUsage("Invalid <white>amount<rose>, must be a positive number.");
         double amount;
         try {
             amount = argument.getDoubleValue().doubleValue();

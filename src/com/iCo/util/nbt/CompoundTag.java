@@ -1,6 +1,7 @@
 package com.iCo.util.nbt;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -21,7 +22,11 @@ public final class CompoundTag extends Tag {
      */
     public CompoundTag(String name, Map<String, Tag> value) {
         super(name);
-        this.value = Collections.unmodifiableMap(value);
+        // Защитная копия с сохранением порядка NBT: иначе внешняя правка
+        // исходной карты меняла уже записанный тег игрока.
+        this.value = Collections.unmodifiableMap(
+                new LinkedHashMap<String, Tag>(value == null
+                        ? Collections.<String, Tag>emptyMap() : value));
     }
 
     @Override

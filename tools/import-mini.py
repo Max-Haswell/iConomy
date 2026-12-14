@@ -57,8 +57,20 @@ def number(value, default='0'):
         # NaN / Infinity проходят float(), но являются невалидным SQL-литералом.
         if not math.isfinite(parsed):
             return default
-        return str(value)
+        # str(value) оставлял Python-специфичные формы ("1_0", " 1 "),
+        # которые SQL не понимает; repr(float) всегда канонический литерал.
+        return repr(parsed)
     except (TypeError, ValueError):
+        return default
+
+
+def integer(value, default='0'):
+    try:
+        parsed = float(value)
+        if not math.isfinite(parsed):
+            return default
+        return str(int(parsed))
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -74,7 +86,7 @@ def generate(lines, table, with_uuid=True):
         uuid_value = 'NULL' if with_uuid else None
         tail = ', ' + uuid_value if with_uuid else ''
         yield ("INSERT INTO %s (%s) VALUES ('%s', %s, %s%s);"
-               % (table, columns, escape(name), number(balance), number(status, '0'), tail))
+               % (table, columns, escape(name), number(balance), integer(status, '0'), tail))
 
 
 def self_test():
@@ -85,9 +97,12 @@ def self_test():
     out = list(generate(['Bob balance:30.0 status:0'], 'iConomy'))
     assert out == ["INSERT INTO iConomy (username, balance, status, uuid) VALUES ('Bob', 30.0, 0, NULL);"]
     out = list(generate(["O'Brien balance:1"], 'iCo', with_uuid=False))
-    assert out == ["INSERT INTO iCo (username, balance, status) VALUES ('O''Brien', 1, 0);"]
+    assert out == ["INSERT INTO iCo (username, balance, status) VALUES ('O''Brien', 1.0, 0);"]
     assert number('NaN') == '0'
     assert number('Infinity') == '0'
+    assert number('1_0') == '10.0'
+    assert number(' 1 ') == '1.0'
+    assert integer('1.9') == '1'
     assert escape('a\\b') == 'a\\\\b'
     try:
         list(generate(['Bob balance:1'], 'iCo; DROP TABLE x'))

@@ -52,9 +52,10 @@ public class Queried {
     };
 
     static ResultSetHandler<List<String>> returnList = new ResultSetHandler<List<String>>() {
-        private List<String> accounts;
         public List<String> handle(ResultSet rs) throws SQLException {
-            accounts = new ArrayList<String>();
+            // Handler — singleton: поле accounts делилось между всеми запросами
+            // и при параллельном Thrun один список мог вернуться другому потоку.
+            List<String> accounts = new ArrayList<String>();
 
             while(rs.next())
                 accounts.add(rs.getString("username"));
@@ -169,7 +170,7 @@ public class Queried {
 
     /** Тот же whitelist без записи в лог: для производных имён таблиц. */
     public static String safeTableName(String name, boolean warn) {
-        String candidate = String.valueOf(name).trim();
+        String candidate = name == null ? "" : String.valueOf(name).trim();
         if(candidate.matches("[A-Za-z_][A-Za-z0-9_]*"))
             return candidate;
 
@@ -672,8 +673,9 @@ public class Queried {
         boolean changed = false;
 
         if(!hasAccount(name)) {
-            createAccount(name, balance, 0);
-            changed = true;
+            changed = createAccount(name, balance, 0);
+            if(!changed)
+                return;
         } else if(isFlat()) {
             if(useInventoryDB()) {
                 if(inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null) {
@@ -765,15 +767,22 @@ public class Queried {
         // Событие могло изменить сумму: записываем фактические значения.
         double fromEnding = debit.getBalance();
         double toEnding = credit.getBalance();
+        double movedFrom = fromBalance - fromEnding;
+        double movedTo = toEnding - toBalance;
         if(!Common.isFinite(fromEnding) || !Common.isFinite(toEnding)
-                || fromEnding > fromBalance || toEnding < toBalance)
+                || fromEnding > fromBalance || toEnding < toBalance
+                || movedFrom <= 0.0 || movedTo <= 0.0
+                || Math.abs(movedFrom - movedTo) > 0.000000001)
             return false;
+
+        // Сумма после обработчиков событий: именно она списана и зачислена.
+        double effective = movedFrom;
 
         if (isFlat()) {
             try {
                 setBalanceQuietly(from, fromEnding);
                 setBalanceQuietly(to, toEnding);
-                logPayment(from, to, fromBalance, toBalance, amount);
+                logPayment(from, to, fromBalance, toBalance, effective);
                 return true;
             } catch (RuntimeException ex) {
                 // Откат обоих балансов: частичный перевод недопустим.
@@ -799,7 +808,7 @@ public class Queried {
             String t = table();
             int debited = run.update(c, "UPDATE " + t
                     + " SET balance = ? WHERE username = ? AND balance >= ?",
-                    fromEnding, from.toLowerCase(Locale.US), amount);
+                    fromEnding, from.toLowerCase(Locale.US), effective);
             if (debited != 1) {
                 c.rollback();
                 return false;
@@ -814,7 +823,7 @@ public class Queried {
             }
 
             c.commit();
-            logPayment(from, to, fromBalance, toBalance, amount);
+            logPayment(from, to, fromBalance, toBalance, effective);
             return true;
         } catch (SQLException ex) {
             Common.warn("[iCo] Ошибка перевода средств: " + ex);

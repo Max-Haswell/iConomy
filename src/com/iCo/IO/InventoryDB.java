@@ -415,7 +415,7 @@ public class InventoryDB {
         try {
             Files.move(from, to, StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException ex) {
+        } catch (AtomicMoveNotSupportedException | UnsupportedOperationException ex) {
             Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
         }
     }
@@ -495,8 +495,13 @@ public class InventoryDB {
         Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
         if(major == null || minor == null)
             throw new RuntimeException("материалы валюты недоступны в ядре");
+        if(!Common.isFinite(balance) || balance < 0.0)
+            throw new RuntimeException("некорректный баланс " + balance);
 
-        for (int i = 0; i < contents.length; ++i) {
+        // getContents() на новых ядрах включает броню и offhand; физические
+        // деньги должны занимать только слоты 0..35, как и в NBT-записи.
+        int limit = Math.min(contents.length, MAIN_INVENTORY_SLOTS);
+        for (int i = 0; i < limit; ++i) {
             ItemStack item = contents[i];
 
             if (item != null)
@@ -504,7 +509,7 @@ public class InventoryDB {
                     contents[i] = null;
         }
 
-        for (int i = 0; i < contents.length; ++i) {
+        for (int i = 0; i < limit; ++i) {
             if (contents[i] != null)
                 continue;
 
@@ -533,12 +538,15 @@ public class InventoryDB {
         if(major == null || minor == null)
             return balance;
 
-        for (ItemStack item : contents)
+        int limit = Math.min(contents.length, MAIN_INVENTORY_SLOTS);
+        for (int i = 0; i < limit; ++i) {
+            ItemStack item = contents[i];
             if (item != null)
                 if (item.getType() == major)
                     balance += item.getAmount();
                 else if (item.getType() == minor)
                     balance += 0.01 * item.getAmount();
+        }
 
         return balance;
     }

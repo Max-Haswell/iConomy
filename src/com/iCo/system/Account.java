@@ -34,7 +34,7 @@ public class Account {
             return;
 
         Template template = iConomy.newTemplate();
-        String tag = template.raw(Template.Node.TAG_MONEY);
+        String tag = template.tag();
         template.set(Template.Node.PERSONAL_BALANCE);
         template.add("balance", getHoldings().toString());
 

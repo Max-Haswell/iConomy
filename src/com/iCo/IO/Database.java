@@ -33,6 +33,7 @@ public class Database {
     /** Один Mini на файл: несколько экземпляров перезаписывали бы чужие правки. */
     private Mini flatDatabase;
     private Mini transactionDatabase;
+    private InventoryDB inventoryDatabase;
 
     public Database(String type, String url, String username, String password) throws MissingDriver {
         this.type = type;
@@ -75,6 +76,8 @@ public class Database {
     /** URL из Config.yml может уже содержать jdbc:; не удваиваем префикс. */
     public static String jdbcUrl(String url) {
         String candidate = url == null ? "" : url.trim();
+        if(candidate.isEmpty())
+            return "";
         if(candidate.toLowerCase(Locale.US).startsWith("jdbc:"))
             return candidate;
         return "jdbc:" + candidate;
@@ -127,6 +130,7 @@ public class Database {
     public synchronized void close() {
         flatDatabase = null;
         transactionDatabase = null;
+        inventoryDatabase = null;
 
         if(pool == null)
             return;
@@ -184,7 +188,7 @@ public class Database {
             return true;
         if(!com.iCo.system.Queried.safeTableName(table).equals(table))
             return false;
-        if(!column.matches("[A-Za-z_][A-Za-z0-9_]*"))
+        if(column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*"))
             return false;
 
         try {
@@ -272,10 +276,14 @@ public class Database {
         return transactionDatabase;
     }
     
-    public InventoryDB getInventoryDatabase() {
+    public synchronized InventoryDB getInventoryDatabase() {
         if(getType() != Type.InventoryDB)
             return null;
-        
-        return new InventoryDB();
+
+        // Один экземпляр на плагин: dataDir неизменен, а создание при каждом
+        // обращении к балансу только перечитывало getWorlds().get(0).
+        if(inventoryDatabase == null)
+            inventoryDatabase = new InventoryDB();
+        return inventoryDatabase;
     }
 }

@@ -13,6 +13,9 @@ import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.reflect.Method;
 import java.nio.charset.Charset;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -47,6 +50,8 @@ public class Common {
     }
 
     public static int plural(Double amount) {
+        if(amount == null)
+            return 0;
         if(amount > 1 || amount < -1)
             return 1;
 
@@ -54,12 +59,16 @@ public class Common {
     }
 
     public static int plural(Integer amount) {
+        if(amount == null)
+            return 0;
         // Раньше здесь было `amount != 1 || amount != -1` — всегда true,
         // поэтому единственное число никогда не выбиралось.
         return (amount > 1 || amount < -1) ? 1 : 0;
     }
 
     public static int plural(Long amount) {
+        if(amount == null)
+            return 0;
         return (amount > 1 || amount < -1) ? 1 : 0;
     }
 
@@ -72,6 +81,16 @@ public class Common {
 
         String formatted;
         String famount = amount.replace(",", "");
+        // Публичный метод может получить строку не из DecimalFormat.
+        try {
+            if(!Common.isFinite(Double.parseDouble(famount))) {
+                amount = "0";
+                famount = "0";
+            }
+        } catch (NumberFormatException ex) {
+            amount = "0";
+            famount = "0";
+        }
 
         if(Constants.Nodes.AllowMinor.getBoolean()) {
             String[] pieces;
@@ -168,6 +187,9 @@ public class Common {
         String[] units = new String[] { "B", "KB", "MB", "GB", "TB", "PB" };
         int mod = 1024, i;
 
+        if(size < 0)
+            size = 0;
+
         // Раньше на очень больших размерах индекс выходил за границы массива.
         for (i = 0; i < units.length - 1 && size > mod; i++)
             size /= mod;
@@ -179,6 +201,8 @@ public class Common {
         int i = 0;
         String[] units = new String[] { "ms", "s", "m", "hr", "day", "week", "mnth", "yr" };
         int[] metric = new int[] { 1000, 60, 60, 24, 7, 30, 12 };
+        if(time < 0)
+            time = 0;
         long current = TimeUnit.MILLISECONDS.convert(time, TimeUnit.NANOSECONDS);
 
         for(i = 0; i < metric.length && current > metric[i]; i++)
@@ -201,25 +225,37 @@ public class Common {
                 continue;
             }
 
-            FileOutputStream output = null;
-
+            File temporary = null;
             try {
-                output = new FileOutputStream(actual);
-                byte[] buf = new byte[8192];
-                int length;
+                new File(iConomy.directory.getPath()).mkdirs();
+                temporary = File.createTempFile("." + name + "-", ".tmp", iConomy.directory);
+                FileOutputStream output = new FileOutputStream(temporary);
+                try {
+                    byte[] buf = new byte[8192];
+                    int length;
+                    while ((length = input.read(buf)) > 0)
+                        output.write(buf, 0, length);
+                } finally {
+                    output.close();
+                }
 
-                while ((length = input.read(buf)) > 0)
-                    output.write(buf, 0, length);
-
+                // Не оставляем обрезанный Config.yml/Template.yml при сбое JVM.
+                try {
+                    Files.move(temporary.toPath(), actual.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException | UnsupportedOperationException ex) {
+                    Files.move(temporary.toPath(), actual.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
+                }
                 Common.log("[iCo] Default setup file written: " + name);
             } catch (IOException e) {
                 Common.warn("[iCo] Не удалось записать " + name + ": " + e);
             } finally {
-                try { if (input != null) input.close();
-                } catch (IOException e) { Common.warn("[iCo] Не удалось закрыть ресурс " + name + ": " + e); }
-
-                try { if (output != null) output.close();
-                } catch (IOException e) { Common.warn("[iCo] Не удалось закрыть " + name + ": " + e); }
+                try { input.close(); }
+                catch (IOException e) { Common.warn("[iCo] Не удалось закрыть ресурс " + name + ": " + e); }
+                if(temporary != null && temporary.exists() && !temporary.delete())
+                    Common.warn("[iCo] Не удалось удалить временный файл " + temporary);
             }
         }
     }
@@ -267,7 +303,12 @@ public class Common {
     public static List<Player> onlinePlayers() {
         if (iConomy.Server != null) {
             try {
-                Method method = iConomy.Server.getClass().getMethod("getOnlinePlayers");
+                Method method;
+                try {
+                    method = iConomy.Server.getClass().getMethod("getOnlinePlayers");
+                } catch (NoSuchMethodException ex) {
+                    method = org.bukkit.Server.class.getMethod("getOnlinePlayers");
+                }
                 Object result = method.invoke(iConomy.Server);
 
                 if (result instanceof Player[])

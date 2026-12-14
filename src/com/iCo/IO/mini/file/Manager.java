@@ -138,7 +138,7 @@ public final class Manager {
                 Files.move(temporary.toPath(), target.toPath(),
                         StandardCopyOption.REPLACE_EXISTING,
                         StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException ex) {
+            } catch (AtomicMoveNotSupportedException | UnsupportedOperationException ex) {
                 Files.move(temporary.toPath(), target.toPath(),
                         StandardCopyOption.REPLACE_EXISTING);
             }

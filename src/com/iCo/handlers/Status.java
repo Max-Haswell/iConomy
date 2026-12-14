@@ -29,7 +29,7 @@ public class Status extends Handler {
             throw new InvalidUsage("You do not have permission to do that.");
 
         String name = arguments.get("name").getStringValue();
-        String tag = template.raw(Template.Node.TAG_MONEY);
+        String tag = template.tag();
         boolean self = false;
 
         if(!isConsole(sender))

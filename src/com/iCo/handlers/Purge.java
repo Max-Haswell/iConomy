@@ -30,7 +30,7 @@ public class Purge extends Handler {
 
         Accounts.purge();
 
-        String tag = template.raw(Template.Node.TAG_MONEY);
+        String tag = template.tag();
         template.set(Template.Node.ACCOUNTS_PURGE);
         Messaging.send(sender, tag + template.parseRaw());
 

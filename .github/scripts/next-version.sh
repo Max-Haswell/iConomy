@@ -20,5 +20,5 @@ last=$(git tag -l "${PREFIX}${MAJOR}.*" \
 if [[ -z "${last}" ]]; then
     echo "${MAJOR}.1"
 else
-    echo "${MAJOR}.$((last + 1))"
+    echo "${MAJOR}.$((10#${last} + 1))"
 fi

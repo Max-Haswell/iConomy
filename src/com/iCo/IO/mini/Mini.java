@@ -94,7 +94,8 @@ public class Mini {
      */
     public Mini(File data) {
         this.database = data.getName();
-        this.folder = data.getPath();
+        String parent = data.getAbsoluteFile().getParent();
+        this.folder = parent == null ? "." : parent;
         this.Database = new Manager(this.folder, this.database, true);
         this.read();
     }
@@ -110,7 +111,8 @@ public class Mini {
     public Mini(File data, boolean caseSensitive) {
         this.caseSensitive = caseSensitive;
         this.database = data.getName();
-        this.folder = data.getPath();
+        String parent = data.getAbsoluteFile().getParent();
+        this.folder = parent == null ? "." : parent;
         this.Database = new Manager(this.folder, this.database, true);
         this.read();
     }
@@ -203,6 +205,8 @@ public class Mini {
      * @param entry Arguments value-mapped entries with Entry index for the initializer.
      */
     public void addIndex(Arguments entry) {
+        if(entry == null)
+            return;
         this.addIndex(entry.getKey(), entry);
     }
 
@@ -214,11 +218,16 @@ public class Mini {
      * @param entry Arguments value-mapped entries with Entry index for the initializer.
      */
     public synchronized void addIndex(Object index, Arguments entry) {
+        if(entry == null)
+            return;
         String key = parseIndice(index);
+        // Защитная копия: иначе внешняя правка Arguments меняла бы индекс
+        // в обход changed и не попадала в файл.
+        Arguments copy = entry.copy();
         // Индекс должен быть виден hasIndex()/getArguments()/setArgument() до
         // первой записи: иначе setArgument() сразу после addIndex() терялся.
-        this.Indexes.put(key, entry);
-        this.pushedIndexes.put(key, entry);
+        this.Indexes.put(key, copy);
+        this.pushedIndexes.put(key, copy);
         this.changed = true;
     }
 
@@ -296,7 +305,9 @@ public class Mini {
      * @param value (<code>String</code>) Value of the value map
      */
     public void setArgument(String index, Object key, Object value) {
-        this.setArgument(index, key, String.valueOf(value), false);
+        // Раньше вызывалась String-перегрузка и массивы попадали в файл как
+        // "[D@1a2b3c"; общая версия ниже уже умеет reflect-массивы.
+        this.setArgument(index, key, value, false);
     }
 
     /**

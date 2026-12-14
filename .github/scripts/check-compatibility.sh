@@ -233,7 +233,7 @@ expect_local "Mini.update сбрасывает changed" "src/com/iCo/IO/mini/Min
 expect_local "MiniDB накапливает элементы массива" "src/com/iCo/IO/mini/Mini.java" 'formatted += v + ",";'
 expect_local "парсер безопасно берёт значение по умолчанию" "src/com/iCo/command/Parser.java" "variableDefault("
 expect_local "ошибка удаления использует свой шаблон" "src/com/iCo/handlers/Remove.java" "Template.Node.ERROR_REMOVE"
-expect_local "процент без Percent считается для каждого счета" "src/com/iCo/system/Interest.java" "Math.random() * (max - min)"
+expect_local "процент без Percent считается для каждого счета" "src/com/iCo/system/Interest.java" "Math.random() * (high - low)"
 forbid_local "OrbDB не меняет опыт миллионами итераций" "src/com/iCo/system/Queried.java" "for(int i = 0; i < amount; i++)"
 if python3 - <<'PYCODE'
 import glob, sys
@@ -385,7 +385,7 @@ expect_local "метка удалённого физического счёта"
 expect_local "снятие метки при создании" "src/com/iCo/system/Queried.java" "private static void markActive(String name)"
 expect_local "вход игрока уважает метку" "src/com/iCo/listeners/players.java" "Queried.isRemoved(player.getName())"
 expect_local "список счетов без дублей по регистру" "src/com/iCo/system/Queried.java" "uniqueAccountNames(accounts)"
-expect_local "addIndex виден до update" "src/com/iCo/IO/mini/Mini.java" "this.Indexes.put(key, entry);"
+expect_local "addIndex виден до update" "src/com/iCo/IO/mini/Mini.java" "this.Indexes.put(key, copy);"
 expect_local "HoldingsUpdate различает списание" "src/com/iCo/system/events/HoldingsUpdate.java" "debit ? previous - this.amount : previous + this.amount"
 expect_local "Holdings читает баланс события" "src/com/iCo/system/Holdings.java" "Event.getBalance()"
 expect_local "перевод читает баланс события" "src/com/iCo/system/Queried.java" "debit.getBalance()"
@@ -404,6 +404,62 @@ expect_local "generator: версия без хардкода" ".github/scripts/
 expect_local "workflow: PREV по достижимым тегам" ".github/workflows/release.yml" '--merged "${GITHUB_SHA}"'
 expect_local "JUnit: цвета и экранирование" "test/com/iCo/PortingSelfTest.java" "messagingColorCodesAndEscaping"
 expect_local "NBT self-test: беззнаковый hex" "tools/NBTSelfTest.java" "FF 0F"
+
+log "-- Регрессии, закрытые пятым аудитом (v7.18) --"
+expect_local "отчёт пятого аудита" "AUDIT-5.md" 'v7.18'
+expect_local "ANALYSIS: раздел пятого аудита" "ANALYSIS.md" '## 16.'
+expect_local "COMPATIBILITY: раздел пятого аудита" "COMPATIBILITY.md" '## 10.'
+expect_local "MIGRATION: раздел v7.18" "docs/MIGRATION.md" 'Что изменилось в v7.18'
+expect_local "RELEASING: версия v7.18" "RELEASING.md" '| `v7.18` |'
+expect_local "JUnit: пятый аудит" "test/com/iCo/PortingSelfTest.java" 'messagingArrayArgumentIsSinglePassAndLongestFirst'
+expect_local "NBT self-test: порядок и копии" "tools/NBTSelfTest.java" 'порядок NBT-тегов перемешан'
+expect_local "NBT self-test: защитные копии" "tools/NBTSelfTest.java" 'CompoundTag хранит живую ссылку'
+expect_local "вторая перегрузка argument за один проход" "src/com/iCo/util/Messaging.java" 'Collections.sort(keys'
+expect_local "COLOR_CODE поддерживает hex" "src/com/iCo/util/Messaging.java" '[0-9A-Fa-fKkLlMmNnOoRrXx]'
+expect_local "консоль убирает hex-последовательность" "src/com/iCo/util/Messaging.java" 'int consumed = 2;'
+expect_local "<r> и старый маркер дают сброс цвета" "src/com/iCo/util/Messaging.java" '"<r>", "\u00A7r"'
+expect_local "formatted отклоняет NaN/Infinity" "src/com/iCo/util/Common.java" 'Common.isFinite(Double.parseDouble(famount))'
+expect_local "readableSize не падает на отрицательном" "src/com/iCo/util/Common.java" 'if(size < 0)'
+expect_local "readableProfile не падает на отрицательном" "src/com/iCo/util/Common.java" 'if(time < 0)'
+expect_local "plural устойчив к null" "src/com/iCo/util/Common.java" 'if(amount == null)'
+expect_local "extract пишет конфиг атомарно" "src/com/iCo/util/Common.java" 'File.createTempFile'
+expect_local "onlinePlayers ищет метод интерфейса" "src/com/iCo/util/Common.java" 'org.bukkit.Server.class.getMethod("getOnlinePlayers")'
+expect_local "URL по умолчанию без обратных слешей" "src/com/iCo/Constants.java" 'mysql://localhost:3306/iCo'
+expect_local "счётчик версий без восьмеричных чисел" ".github/scripts/next-version.sh" '10#${last}'
+expect_local "Manager: fallback при ATOMIC_MOVE" "src/com/iCo/IO/mini/file/Manager.java" 'AtomicMoveNotSupportedException | UnsupportedOperationException ex'
+expect_local "Common.extract: fallback при ATOMIC_MOVE" "src/com/iCo/util/Common.java" 'AtomicMoveNotSupportedException | UnsupportedOperationException ex'
+expect_local "InventoryDB: fallback при ATOMIC_MOVE" "src/com/iCo/IO/InventoryDB.java" 'AtomicMoveNotSupportedException | UnsupportedOperationException ex'
+expect_local "Mini(File) использует каталог" "src/com/iCo/IO/mini/Mini.java" 'data.getAbsoluteFile().getParent()'
+expect_local "addIndex копирует Arguments" "src/com/iCo/IO/mini/Mini.java" 'Arguments copy = entry.copy();'
+expect_local "addIndex(null) безопасен" "test/com/iCo/PortingSelfTest.java" 'addIndex((Arguments) null)'
+expect_local "3-аргументный setArgument форматирует массивы" "src/com/iCo/IO/mini/Mini.java" 'this.setArgument(index, key, value, false);'
+expect_local "Arguments ищет ключ в той же кодировке" "src/com/iCo/IO/mini/Arguments.java" 'this.encode(parseKey(key))'
+expect_local "getArray сохраняет пустой хвост" "src/com/iCo/IO/mini/Arguments.java" 'value.split(Dict.ARRAY_SPLIT, -1)'
+expect_local "NBT читает теги в исходном порядке" "src/com/iCo/util/nbt/NBTInputStream.java" 'new LinkedHashMap<String, Tag>()'
+expect_local "CompoundTag делает защитную копию" "src/com/iCo/util/nbt/CompoundTag.java" 'new LinkedHashMap<String, Tag>(value == null'
+expect_local "ListTag делает защитную копию" "src/com/iCo/util/nbt/ListTag.java" 'new ArrayList<T>(value == null'
+expect_local "returnList без общего поля" "src/com/iCo/system/Queried.java" 'Handler — singleton: поле accounts делилось'
+expect_local "safeTableName(null) даёт fallback" "src/com/iCo/system/Queried.java" 'name == null ? "" : String.valueOf(name).trim()'
+expect_local "jdbcUrl(null) не даёт jdbc:" "src/com/iCo/IO/Database.java" 'if(candidate.isEmpty())'
+expect_local "columnExists(null) безопасен" "src/com/iCo/IO/Database.java" 'column == null || !column.matches'
+expect_local "InventoryDB кешируется в Database" "src/com/iCo/IO/Database.java" 'private InventoryDB inventoryDatabase;'
+expect_local "интервал процентов не переполняет тики" "src/com/iCo/iConomy.java" 'Long.MAX_VALUE / 20L'
+expect_local "отрицательный cutoff не теряется" "src/com/iCo/system/Interest.java" 'if(cutoff > 0.0) {'
+expect_local "перепутанный диапазон процентов нормализован" "src/com/iCo/system/Interest.java" 'double low = Math.min(min, max);'
+expect_local "setBalance учитывает отказ createAccount" "src/com/iCo/system/Queried.java" 'changed = createAccount(name, balance, 0);'
+expect_local "перевод сохраняет сумму после событий" "src/com/iCo/system/Queried.java" 'Math.abs(movedFrom - movedTo) > 0.000000001'
+expect_local "HoldingsUpdate.setAmount отклоняет NaN" "src/com/iCo/system/events/HoldingsUpdate.java" 'if(Double.isNaN(amount) || Double.isInfinite(amount))'
+expect_local "Holdings отклоняет некорректную сумму" "src/com/iCo/system/Holdings.java" 'private boolean validOperation(double amount)'
+expect_local "hasEnough не принимает отрицательные" "src/com/iCo/system/Holdings.java" 'Common.isFinite(amount) && amount >= 0.0'
+expect_local "Vault: OfflinePlayer без ника" "src/com/iCo/util/VaultBridge.java" 'offline.getUniqueId()'
+expect_local "Vault: has() с некорректной суммой" "src/com/iCo/util/VaultBridge.java" 'if(!validAmount(amount))'
+expect_local "парсер не тащит аргументы чужих команд" "src/com/iCo/command/Parser.java" 'LinkedHashMap<String, Object> fallback = null;'
+expect_local "combine удаляет весь разделитель" "src/com/iCo/command/Parser.java" 'builder.delete(builder.length() - seperator.length(), builder.length());'
+expect_local "positiveAmount(null) даёт InvalidUsage" "src/com/iCo/command/Handler.java" 'if(argument == null)'
+expect_local "журнал транзакций не откатывает баланс" "src/com/iCo/system/Transactions.java" 'Не удалось сохранить журнал транзакций'
+expect_local "отсутствующий tag.money не даёт null" "src/com/iCo/util/Template.java" 'public String tag()'
+expect_local "онлайн-валюта только в слотах 0..35" "src/com/iCo/IO/InventoryDB.java" 'int limit = Math.min(contents.length, MAIN_INVENTORY_SLOTS);'
+expect_local "импорт пишет канонические SQL-числа" "tools/import-mini.py" 'return repr(parsed)'
 
 if grep -REqs 'Messaging\.send\([^;]*template\.parse\(\)' src/com/iCo --include='*.java'; then
     fail "шаблон не должен разбираться дважды перед Messaging.send()"

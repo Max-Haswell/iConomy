@@ -1,8 +1,12 @@
 package com.iCo.util;
 
 import com.iCo.iConomy;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -37,7 +41,7 @@ public class Messaging {
     /** && защищает амперсанд от превращения в цвет; SOH-маркер не бывает в YAML. */
     private static final String ESCAPED_AMPERSAND = "\001iCo-amp\001";
     private static final Pattern COLOR_CODE =
-            Pattern.compile("&([0-9A-Fa-fKkLlMmNnOoRr])");
+            Pattern.compile("&([0-9A-Fa-fKkLlMmNnOoRrXx])");
     private static final Pattern TEMPLATE_VARIABLE =
             Pattern.compile("\\+([A-Za-z0-9_]+)");
 
@@ -89,18 +93,48 @@ public class Messaging {
         if(arguments == null || points == null || arguments.length < 1 || points.length < 1)
             return original;
 
+        // Та же проблема, что и в первой перегрузке: "a" -> "b", затем "b" -> "c"
+        // превращало исходное "a b" в "c c". Собираем алиасы и делаем один проход.
         int length = Math.min(arguments.length, points.length);
-        for (int i = 0; i < length; i++) {
-            if (String.valueOf(arguments[i]).contains(",")) {
-                for (String arg : String.valueOf(arguments[i]).split(",")) {
-                    original = original.replace(arg, String.valueOf(points[i]));
-                }
-            } else {
-                original = original.replace(String.valueOf(arguments[i]), String.valueOf(points[i]));
+        Map<String, Object> aliases = new HashMap<String, Object>();
+        List<String> keys = new ArrayList<String>();
+        for (int i = 0; i < length; i++)
+            for (String alias : String.valueOf(arguments[i]).split(",")) {
+                String key = alias.trim();
+                if(key.isEmpty())
+                    continue;
+                if(!aliases.containsKey(key))
+                    keys.add(key);
+                aliases.put(key, points[i]);
             }
+
+        if(keys.isEmpty())
+            return original;
+
+        // Длинные алиасы должны совпадать раньше коротких префиксов.
+        Collections.sort(keys, new Comparator<String>() {
+            public int compare(String left, String right) {
+                return Integer.compare(right.length(), left.length());
+            }
+        });
+
+        StringBuilder pattern = new StringBuilder();
+        for (String key : keys) {
+            if(pattern.length() > 0)
+                pattern.append('|');
+            pattern.append(Pattern.quote(key));
         }
 
-        return original;
+        Matcher matcher = Pattern.compile(pattern.toString()).matcher(original);
+        StringBuffer out = new StringBuffer();
+        while(matcher.find()) {
+            Object value = aliases.get(matcher.group());
+            if(value != null)
+                matcher.appendReplacement(out,
+                        Matcher.quoteReplacement(String.valueOf(value)));
+        }
+        matcher.appendTail(out);
+        return out.toString();
     }
 
     /**
@@ -157,6 +191,19 @@ public class Messaging {
                     i++;
                     continue;
                 }
+                if(code == 'x') {
+                    // §x§R§R§G§G§B§B: в консоли весь hex-цвет просто убираем.
+                    int consumed = 2;
+                    int pos = i + 2;
+                    for(int n = 0; n < 6 && pos + 1 < text.length(); n++) {
+                        if(text.charAt(pos) != '\u00A7')
+                            break;
+                        consumed += 2;
+                        pos += 2;
+                    }
+                    i += consumed - 1;
+                    continue;
+                }
                 int index = Character.digit(code, 16);
                 if(index >= 0 && index < ansi.length) {
                     out.append(ansi[index]);
@@ -194,7 +241,7 @@ public class Messaging {
         // был игроком. При рассылке вне команды (проценты, уведомления)
         // SENDER == null, поэтому игрок получал escape-последовательности
         // вместо цветов. Теперь colorize() нейтрален, а ANSI добавляет send().
-        string = string.replace("`e", "")
+        string = string.replace("`e", "\u00A7r")
                         .replace("`r", ChatColor.RED.toString())             .replace("`R", ChatColor.DARK_RED.toString())
                         .replace("`y", ChatColor.YELLOW.toString())          .replace("`Y", ChatColor.GOLD.toString())
                         .replace("`g", ChatColor.GREEN.toString())           .replace("`G", ChatColor.DARK_GREEN.toString())
@@ -204,7 +251,7 @@ public class Messaging {
                         .replace("`k", ChatColor.BLACK.toString())           .replace("`s", ChatColor.GRAY.toString())
                         .replace("`S", ChatColor.DARK_GRAY.toString())       .replace("`w", ChatColor.WHITE.toString());
 
-        string = string.replace("<r>", "")
+        string = string.replace("<r>", "\u00A7r")
                         .replace("<black>", "\u00A70")                       .replace("<navy>", "\u00A71")
                         .replace("<green>", "\u00A72")                       .replace("<teal>", "\u00A73")
                         .replace("<red>", "\u00A74")                         .replace("<purple>", "\u00A75")

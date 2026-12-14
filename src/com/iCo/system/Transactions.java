@@ -25,30 +25,39 @@ public class Transactions {
             return;
 
         if (!iConomy.Database.isSQL()) {
-            Mini database = iConomy.Database.getTransactionDatabase();
+            try {
+                Mini database = iConomy.Database.getTransactionDatabase();
 
-            if (database == null)
-                return;
+                if (database == null)
+                    return;
 
-            // Раньше индексом были секунды: несколько операций за одну секунду
-            // перезаписывали друг друга в transactions.mini.
-            Arguments entry = new Arguments(UUID.randomUUID().toString());
-            entry.setValue("time", data.time);
-            entry.setValue("where", data.where);
-            entry.setValue("from", data.from);
-            entry.setValue("to", data.to);
-            entry.setValue("from_balance", data.fromBalance);
-            entry.setValue("to_balance", data.toBalance);
-            entry.setValue("gain", data.gain);
-            entry.setValue("loss", data.loss);
-            entry.setValue("set", data.set);
-            database.addIndex(entry);
-            database.update();
-
+                // Раньше индексом были секунды: несколько операций за одну
+                // секунду перезаписывали друг друга в transactions.mini.
+                Arguments entry = new Arguments(UUID.randomUUID().toString());
+                entry.setValue("time", data.time);
+                entry.setValue("where", data.where);
+                entry.setValue("from", data.from);
+                entry.setValue("to", data.to);
+                entry.setValue("from_balance", data.fromBalance);
+                entry.setValue("to_balance", data.toBalance);
+                entry.setValue("gain", data.gain);
+                entry.setValue("loss", data.loss);
+                entry.setValue("set", data.set);
+                database.addIndex(entry);
+                database.update();
+            } catch (RuntimeException ex) {
+                // Mini.update() бросает IllegalStateException при сбое записи;
+                // журнал не должен откатывать уже проведённую операцию.
+                Common.warn("[iCo] Не удалось сохранить журнал транзакций: " + ex);
+            }
             return;
         }
 
-        insertSql(data);
+        try {
+            insertSql(data);
+        } catch (RuntimeException ex) {
+            Common.warn("[iCo] Не удалось сохранить журнал транзакций: " + ex);
+        }
     }
 
     /**

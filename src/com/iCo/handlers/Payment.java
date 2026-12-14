@@ -40,7 +40,7 @@ public class Payment extends Handler {
 
         Player from = (Player) sender;
         String name = arguments.get("name").getStringValue();
-        String tag = template.raw(Template.Node.TAG_MONEY);
+        String tag = template.tag();
         Double amount;
 
         if(name.equals("0"))

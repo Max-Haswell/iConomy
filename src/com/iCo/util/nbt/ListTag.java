@@ -1,5 +1,6 @@
 package com.iCo.util.nbt;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -28,7 +29,10 @@ public final class ListTag<T extends Tag> extends Tag {
     public ListTag(String name, Class<T> type, List<T> value) {
         super(name);
         this.type = type;
-        this.value = Collections.unmodifiableList(value);
+        // Как и CompoundTag, не оставляем снаружи изменяемую коллекцию.
+        this.value = Collections.unmodifiableList(
+                new ArrayList<T>(value == null
+                        ? Collections.<T>emptyList() : value));
     }
 
     /**

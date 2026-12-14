@@ -1,16 +1,21 @@
 package com.iCo;
 
 import com.iCo.IO.Database;
+import com.iCo.command.Handler;
+import com.iCo.command.exceptions.InvalidUsage;
 import com.iCo.IO.mini.Arguments;
 import com.iCo.IO.mini.Mini;
 import com.iCo.IO.mini.file.Manager;
 import com.iCo.command.Parser;
+import com.iCo.system.Queried;
 import com.iCo.system.Transactions;
 import com.iCo.system.events.HoldingsUpdate;
 import com.iCo.util.Common;
 import com.iCo.util.Messaging;
 import com.iCo.util.nbt.ByteArrayTag;
+import com.iCo.util.nbt.ByteTag;
 import com.iCo.util.nbt.CompoundTag;
+import com.iCo.util.nbt.ListTag;
 import com.iCo.util.nbt.NBTConstants;
 import com.iCo.util.nbt.NBTInputStream;
 import com.iCo.util.nbt.NBTOutputStream;
@@ -23,12 +28,14 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.bukkit.command.CommandSender;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -38,8 +45,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * JUnit-проверки портирования, третьего (v7.16) и четвёртого (v7.17)
- * аудитов. Не требуют
+ * JUnit-проверки портирования, третьего (v7.16), четвёртого (v7.17)
+ * и пятого (v7.18) аудитов. Не требуют
  * Bukkit-сервера: тестируются только чистые Java-компоненты (MiNiDB, NBT,
  * форматирование, конфигурация, слой совместимости LWC).
  */
@@ -382,7 +389,8 @@ public class PortingSelfTest {
     public void jdbcUrlDoesNotDoublePrefix() {
         assertEquals("jdbc:h2:mem:test", Database.jdbcUrl("h2:mem:test"));
         assertEquals("jdbc:mysql://host/db", Database.jdbcUrl("jdbc:mysql://host/db"));
-        assertEquals("jdbc:", Database.jdbcUrl(null));
+        assertEquals("", Database.jdbcUrl(null));
+        assertEquals("", Database.jdbcUrl("   "));
     }
 
     @Test
@@ -398,6 +406,198 @@ public class PortingSelfTest {
         HoldingsUpdate invalid = new HoldingsUpdate("Bob", 100.0, 90.0, 10.0);
         invalid.setAmount(-5.0);
         assertEquals(100.0, invalid.getBalance(), 0.0);
+    }
+
+
+    // -----------------------------------------------------------------
+    // Пятый полный аудит (v7.18)
+    // -----------------------------------------------------------------
+
+    @Test
+    public void messagingArrayArgumentIsSinglePassAndLongestFirst() {
+        assertEquals("b 1", Messaging.argument("a 1",
+                new Object[] { "a", "b" }, new Object[] { "b", "c" }));
+        assertEquals("X", Messaging.argument("ab",
+                new Object[] { "a", "ab" }, new Object[] { "Y", "X" }));
+        assertEquals("Y Y", Messaging.argument("a ab",
+                new Object[] { "a,ab" }, new Object[] { "Y" }));
+        assertEquals("", Messaging.argument(null,
+                new Object[] { "a" }, new Object[] { "b" }));
+    }
+
+    @Test
+    public void messagingHexColorAndResetCodes() {
+        String hex = "&x&f&f&0&0&0&0";
+        assertEquals("\u00A7x\u00A7f\u00A7f\u00A70\u00A70\u00A70\u00A70",
+                Messaging.parse(hex));
+        assertFalse(Messaging.parse(hex, true).contains("\u00A7"));
+        assertEquals("\u00A7r", Messaging.colorize("<r>"));
+        assertEquals("\u00A7r", Messaging.colorize("`e"));
+    }
+
+    @Test
+    public void formattedRejectsNonFiniteAndPluralAcceptsNull() {
+        Constants.reset();
+        Constants.Nodes.Major.setValue(Arrays.asList("Dollar", "Dollars"));
+        assertEquals("0 Dollar", Common.formatted("NaN",
+                Constants.Nodes.Major.getStringList(),
+                Constants.Nodes.Minor.getStringList()));
+        assertEquals("0 Dollar", Common.formatted("Infinity",
+                Constants.Nodes.Major.getStringList(),
+                Constants.Nodes.Minor.getStringList()));
+        assertEquals("0 B", Common.readableSize(-1L));
+        assertEquals("0 ms", Common.readableProfile(-1L));
+        assertEquals(0, Common.plural((Double) null));
+        assertEquals(0, Common.plural((Integer) null));
+        assertEquals(0, Common.plural((Long) null));
+        Constants.reset();
+    }
+
+    @Test
+    public void constantsDatabaseUrlDefaultIsRealJdbcUrl() {
+        Constants.reset();
+        String url = Constants.Nodes.DatabaseUrl.toString();
+        assertTrue(url.startsWith("mysql://"));
+        assertFalse(url.contains("\\"));
+        assertTrue(Constants.Nodes.ConvertURL.toString().startsWith("mysql://"));
+        Constants.reset();
+    }
+
+    @Test
+    public void safeTableNameRejectsNull() {
+        assertEquals("iConomy", Queried.safeTableName(null));
+        assertEquals("iConomy", Queried.safeTableName(null, false));
+    }
+
+    @Test
+    public void argumentsEncodeKeysAndKeepTrailingArrayItem() {
+        Arguments row = new Arguments("Bob");
+        row.setValue("Best Player", "x");
+        assertEquals("x", row.getValue("Best Player"));
+        assertTrue(row.hasKey("Best Player"));
+        row.setValue("list", "a,b,");
+        assertTrue(Arrays.equals(new String[] { "a", "b", "" }, row.getArray("list")));
+    }
+
+    @Test
+    public void miniFileConstructorUsesParentDirectory() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-file-ctor").toFile();
+        try {
+            Manager manager = new Manager(directory.getPath(), "accounts.mini", true);
+            assertTrue(manager.atomicWrite(Arrays.asList("Bob balance:30.0 status:0")));
+
+            Mini mini = new Mini(new File(directory, "accounts.mini"));
+            assertTrue(mini.hasIndex("bob"));
+            assertEquals("30.0", mini.getArguments("bob").getValue("balance"));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void miniAddIndexCopiesMutableArguments() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-copy-test").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "accounts.mini");
+            Arguments row = new Arguments("Bob");
+            row.setValue("balance", 30.0);
+            mini.addIndex(row);
+            row.setValue("balance", 999.0);
+            assertEquals("30.0", mini.getArguments("bob").getValue("balance"));
+            mini.addIndex((Arguments) null);
+            assertEquals(1, mini.getIndices().size());
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void miniThreeArgumentSetterFormatsArrays() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-array3-test").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "arrays.mini");
+            mini.addIndex(new Arguments("Bob"));
+            mini.setArgument("bob", "values", new double[] { 1.5, 2.5 });
+            mini.update();
+            assertEquals("1.5,2.5", mini.getArguments("bob").getValue("values"));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void nbtCompoundKeepsOrderAndCopiesCollections() throws Exception {
+        Map<String, Tag> source = new LinkedHashMap<String, Tag>();
+        source.put("z", new ByteTag("z", (byte) 1));
+        source.put("a", new ByteTag("a", (byte) 2));
+        source.put("m", new ByteTag("m", (byte) 3));
+        CompoundTag tag = new CompoundTag("", source);
+        source.put("late", new ByteTag("late", (byte) 4));
+        assertFalse(tag.getValue().containsKey("late"));
+
+        List<Tag> items = new ArrayList<Tag>();
+        items.add(new ByteTag("", (byte) 1));
+        ListTag<Tag> list = new ListTag<Tag>("L", Tag.class, items);
+        items.add(new ByteTag("", (byte) 2));
+        assertEquals(1, list.getValue().size());
+
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        NBTOutputStream out = new NBTOutputStream(buffer, false);
+        out.writeTag(tag);
+        out.close();
+        NBTInputStream in = new NBTInputStream(
+                new ByteArrayInputStream(buffer.toByteArray()), false);
+        CompoundTag restored = (CompoundTag) in.readTag();
+        in.close();
+        assertEquals(Arrays.asList("z", "a", "m"),
+                new ArrayList<String>(restored.getValue().keySet()));
+    }
+
+    @Test
+    public void holdingsUpdateRejectsNonFiniteAmount() {
+        HoldingsUpdate debit = new HoldingsUpdate("Bob", 100.0, 90.0, 10.0);
+        debit.setAmount(Double.NaN);
+        assertEquals(100.0, debit.getBalance(), 0.0);
+        debit.setAmount(Double.POSITIVE_INFINITY);
+        assertEquals(100.0, debit.getBalance(), 0.0);
+    }
+
+    @Test
+    public void parserDoesNotLeakArgumentsFromOtherCommands() {
+        Parser parser = new Parser();
+        parser.add("/money +name", null);
+        parser.add("/money -t|top", null);
+        parser.save("/money -t");
+        parser.parse();
+        assertNull(parser.getValue("name"));
+
+        parser.save("/money Bob");
+        parser.parse();
+        assertEquals("Bob", parser.getString("name"));
+    }
+
+    @Test
+    public void positiveAmountRejectsMissingArgument() {
+        try {
+            TestHandler.amount(null);
+            fail("Отсутствующий аргумент суммы должен давать InvalidUsage");
+        } catch (InvalidUsage expected) {
+            // Корректное поведение: команда не падает с NullPointerException.
+        }
+    }
+
+    private static final class TestHandler extends Handler {
+        TestHandler() { super(null); }
+
+        @Override
+        public boolean perform(CommandSender sender,
+                                LinkedHashMap<String, Parser.Argument> arguments) {
+            return false;
+        }
+
+        static double amount(Parser.Argument argument) throws InvalidUsage {
+            return positiveAmount(argument, false);
+        }
     }
 
     private static void cleanup(File directory) {

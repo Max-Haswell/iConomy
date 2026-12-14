@@ -66,6 +66,12 @@ public class Template {
         return this.tpl.getString(key.getKey());
     }
 
+    /** Префикс сообщений: удалённый администратором tag.money не даёт "null". */
+    public String tag() {
+        String value = this.raw(Node.TAG_MONEY);
+        return value == null ? "" : value;
+    }
+
     public String raw(String key, String line) {
         return this.tpl.getString(key, line);
     }

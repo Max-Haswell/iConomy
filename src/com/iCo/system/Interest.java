@@ -57,12 +57,15 @@ public class Interest implements Runnable {
             Account account = new Account(name);
             Double balance = account.getHoldings().getBalance();
 
-            if(cutoff > 0.0)
+            // Без фигурных скобок else относился к внутреннему if: отрицательный
+            // cutoff вообще не проверялся (dangling else).
+            if(cutoff > 0.0) {
                 if(balance >= cutoff)
                     continue;
-            else if(cutoff < 0.0)
+            } else if(cutoff < 0.0) {
                 if(balance <= cutoff)
                     continue;
+            }
 
             LinkedHashMap<String, Object> data = new LinkedHashMap<String, Object>();
 
@@ -71,9 +74,13 @@ public class Interest implements Runnable {
                     amount = Double.valueOf(DecimalFormat.format((percentage * balance) / 100));
                 } else {
                     // Раньше одно случайное значение начислялось всем игрокам подряд.
-                    amount = (min != max)
-                            ? Double.valueOf(DecimalFormat.format(Math.random() * (max - min) + min))
-                            : max;
+                    // В старых конфигах Minimum/Maximum могли быть перепутаны:
+                    // отрицательный диапазон вычитал проценты у всех игроков.
+                    double low = Math.min(min, max);
+                    double high = Math.max(min, max);
+                    amount = (low != high)
+                            ? Double.valueOf(DecimalFormat.format(Math.random() * (high - low) + low))
+                            : high;
                 }
             } catch (NumberFormatException e) {
                 continue;

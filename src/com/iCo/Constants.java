@@ -39,7 +39,7 @@ public class Constants {
 
         DatabaseType("System.Database.Type", "MiniDB"),
         DatabaseTable("System.Database.Table", "iCo"),
-        DatabaseUrl("System.Database.URL", "mysql:\\\\localhost:3306\\iCo"),
+        DatabaseUrl("System.Database.URL", "mysql://localhost:3306/iCo"),
         DatabaseUsername("System.Database.Username", "root"),
         DatabasePassword("System.Database.Password", ""),
         DatabaseMajorItem("System.Database.MajorItem", "GOLD_INGOT"),
@@ -48,7 +48,7 @@ public class Constants {
         Convert("System.Database.Conversion.Enabled", false),
         ConvertFrom("System.Database.Conversion.Type", "H2DB"),
         ConvertTable("System.Database.Conversion.Table", "iCo"),
-        ConvertURL("System.Database.Conversion.URL", "mysql:\\\\localhost:3306\\iCo"),
+        ConvertURL("System.Database.Conversion.URL", "mysql://localhost:3306/iCo"),
         ConvertUsername("System.Database.Conversion.Username", "root"),
         ConvertPassword("System.Database.Conversion.Password", ""),
         ConvertAll("System.Database.Conversion.All", true);

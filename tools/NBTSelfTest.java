@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -105,7 +106,35 @@ public final class NBTSelfTest {
         check("".equals(nullNameTag.getName()), "null-имя тега не нормализовано");
         check("x".equals(((StringTag) nullNameTag).getValue()), "значение тега потеряно");
 
-        System.out.println("NBT round-trip OK: Forge-теги, null-имена, беззнаковый hex и битые данные проверены");
+        // Порядок тегов Forge и защитные копии коллекций (пятый аудит).
+        Map<String, Tag> ordered = new LinkedHashMap<String, Tag>();
+        ordered.put("z", new ByteTag("z", (byte) 1));
+        ordered.put("a", new ByteTag("a", (byte) 2));
+        ordered.put("m", new ByteTag("m", (byte) 3));
+        CompoundTag orderedTag = new CompoundTag("", ordered);
+        ordered.put("late", new ByteTag("late", (byte) 4));
+        check(orderedTag.getValue().size() == 3,
+                "CompoundTag хранит живую ссылку на исходную карту");
+
+        List<Tag> mutable = new ArrayList<Tag>();
+        mutable.add(new ByteTag("", (byte) 1));
+        ListTag<Tag> copiedList = new ListTag<Tag>("L", Tag.class, mutable);
+        mutable.add(new ByteTag("", (byte) 2));
+        check(copiedList.getValue().size() == 1,
+                "ListTag хранит живую ссылку на исходный список");
+
+        ByteArrayOutputStream orderBuffer = new ByteArrayOutputStream();
+        NBTOutputStream orderOut = new NBTOutputStream(orderBuffer, false);
+        orderOut.writeTag(orderedTag);
+        orderOut.close();
+        NBTInputStream orderIn = new NBTInputStream(
+                new ByteArrayInputStream(orderBuffer.toByteArray()), false);
+        CompoundTag restoredOrder = (CompoundTag) orderIn.readTag();
+        orderIn.close();
+        check(new ArrayList<String>(restoredOrder.getValue().keySet())
+                .equals(Arrays.asList("z", "a", "m")), "порядок NBT-тегов перемешан");
+
+        System.out.println("NBT round-trip OK: Forge-теги, null-имена, порядок тегов, защитные копии, беззнаковый hex и битые данные проверены");
     }
 
     private static void expectWriteIOException(Tag tag, String message) throws Exception {

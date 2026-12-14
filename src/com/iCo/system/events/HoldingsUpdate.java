@@ -29,6 +29,10 @@ public class HoldingsUpdate extends Event implements Cancellable {
     }
 
     public void setAmount(double amount) {
+        // Math.max(0.0, NaN) возвращает NaN; неконечная сумма испортила бы
+        // баланс и сам debit/credit перевод.
+        if(Double.isNaN(amount) || Double.isInfinite(amount))
+            amount = 0.0;
         // Отрицательная сумма инвертировала бы списание в зачисление.
         this.amount = Math.max(0.0, amount);
         // Для списания новое значение — previous MINUS amount, а не plus.

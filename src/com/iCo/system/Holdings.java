@@ -30,7 +30,7 @@ public class Holdings {
     public void showBalance(CommandSender to) {
         if(to != null) {
             Template template = iConomy.newTemplate();
-            String tag = template.raw(Template.Node.TAG_MONEY);
+            String tag = template.tag();
             template.set(Template.Node.PLAYER_BALANCE);
             template.add("name", name);
             template.add("balance", toString());
@@ -41,7 +41,7 @@ public class Holdings {
 
         Player player = iConomy.Server.getPlayer(name);
         Template template = iConomy.newTemplate();
-        String tag = template.raw(Template.Node.TAG_MONEY);
+        String tag = template.tag();
 
         if(player == null)
             return;
@@ -51,6 +51,8 @@ public class Holdings {
     }
 
     public void add(double amount) {
+        if(!validOperation(amount))
+            return;
         double balance = this.getBalance();
         double ending = (balance + amount);
 
@@ -58,6 +60,8 @@ public class Holdings {
     }
 
     public void subtract(double amount) {
+        if(!validOperation(amount))
+            return;
         double balance = this.getBalance();
         double ending = (balance - amount);
 
@@ -65,6 +69,8 @@ public class Holdings {
     }
 
     public void divide(double amount) {
+        if(!validOperation(amount))
+            return;
         double balance = this.getBalance();
         double ending = (balance / amount);
 
@@ -72,10 +78,22 @@ public class Holdings {
     }
 
     public void multiply(double amount) {
+        if(!validOperation(amount))
+            return;
         double balance = this.getBalance();
         double ending = (balance * amount);
 
         this.math(amount, balance, ending);
+    }
+
+    /** Публичный API не должен инвертировать операцию отрицательной суммой. */
+    private boolean validOperation(double amount) {
+        if(!Common.isFinite(amount) || amount < 0.0) {
+            Common.warn("[iCo] Операция над балансом " + name
+                    + " отменена: некорректная сумма " + amount + ".");
+            return false;
+        }
+        return true;
     }
 
     public boolean isNegative() {
@@ -83,7 +101,8 @@ public class Holdings {
     }
 
     public boolean hasEnough(double amount) {
-        return amount <= this.getBalance();
+        return Common.isFinite(amount) && amount >= 0.0
+                && amount <= this.getBalance();
     }
 
     public boolean hasOver(double amount) {
