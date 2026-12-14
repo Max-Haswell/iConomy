@@ -1,3 +1,4 @@
+import com.iCo.util.nbt.ByteArrayTag;
 import com.iCo.util.nbt.ByteTag;
 import com.iCo.util.nbt.CompoundTag;
 import com.iCo.util.nbt.IntArrayTag;
@@ -84,8 +85,27 @@ public final class NBTSelfTest {
                 "неизвестный тип тега");
         expectWriteIOException(new StringTag("TooLong", repeat('x', 0x10000)),
                 "строка длиннее unsigned short");
+        expectWriteIOException(new ListTag("Bad", ByteTag.class,
+                Arrays.<Tag>asList((Tag) new StringTag("", "x"))),
+                "несовпадение объявленного типа TAG_List");
 
-        System.out.println("NBT round-trip OK: Forge-теги и NBT предметов сохранены; битые данные отклонены");
+        check(new ByteArrayTag("B", new byte[] { (byte) -1, 0x0F })
+                .toString().contains("FF 0F"), "отрицательный байт напечатан как ffffffff");
+        check(!new ByteArrayTag("B", new byte[] { (byte) -1 })
+                .toString().contains("FFFFFFFF"), "шестнадцатеричный вывод знаковый");
+
+        ByteArrayOutputStream nullNameBuffer = new ByteArrayOutputStream();
+        NBTOutputStream nullNameOut = new NBTOutputStream(nullNameBuffer, false);
+        nullNameOut.writeTag(new StringTag(null, "x"));
+        nullNameOut.close();
+        NBTInputStream nullNameIn = new NBTInputStream(
+                new ByteArrayInputStream(nullNameBuffer.toByteArray()), false);
+        Tag nullNameTag = nullNameIn.readTag();
+        nullNameIn.close();
+        check("".equals(nullNameTag.getName()), "null-имя тега не нормализовано");
+        check("x".equals(((StringTag) nullNameTag).getValue()), "значение тега потеряно");
+
+        System.out.println("NBT round-trip OK: Forge-теги, null-имена, беззнаковый hex и битые данные проверены");
     }
 
     private static void expectWriteIOException(Tag tag, String message) throws Exception {

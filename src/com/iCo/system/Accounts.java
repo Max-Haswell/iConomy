@@ -1,6 +1,7 @@
 package com.iCo.system;
 
 import com.iCo.Constants;
+import com.iCo.util.Common;
 import java.util.List;
 
 public class Accounts {
@@ -31,10 +32,13 @@ public class Accounts {
     }
 
     public boolean create(String name, Double balance, Integer status) {
-        if(STORAGE.exists(name))
+        if(name == null || name.trim().isEmpty() || STORAGE.exists(name))
             return false;
 
-        return STORAGE.create(name, balance.doubleValue(), status.intValue());
+        double initial = (balance == null || !Common.isFinite(balance.doubleValue()))
+                ? Constants.Nodes.Balance.getDouble() : balance.doubleValue();
+        int state = status == null ? 0 : status.intValue();
+        return STORAGE.create(name, initial, state);
     }
 
     public boolean remove(String... name) {

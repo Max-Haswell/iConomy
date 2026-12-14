@@ -22,6 +22,7 @@ SQL-вставки в stdout; применение к живой базе ост
 """
 
 import argparse
+import math
 import re
 import sys
 
@@ -46,12 +47,16 @@ def parse_line(line):
 
 
 def escape(value):
-    return str(value).replace("'", "''")
+    # Обратный слеш в MySQL без NO_BACKSLASH_ESCAPES тоже служит экранированием.
+    return str(value).replace("\\", "\\\\").replace("'", "''")
 
 
 def number(value, default='0'):
     try:
-        float(value)
+        parsed = float(value)
+        # NaN / Infinity проходят float(), но являются невалидным SQL-литералом.
+        if not math.isfinite(parsed):
+            return default
         return str(value)
     except (TypeError, ValueError):
         return default
@@ -81,6 +86,9 @@ def self_test():
     assert out == ["INSERT INTO iConomy (username, balance, status, uuid) VALUES ('Bob', 30.0, 0, NULL);"]
     out = list(generate(["O'Brien balance:1"], 'iCo', with_uuid=False))
     assert out == ["INSERT INTO iCo (username, balance, status) VALUES ('O''Brien', 1, 0);"]
+    assert number('NaN') == '0'
+    assert number('Infinity') == '0'
+    assert escape('a\\b') == 'a\\\\b'
     try:
         list(generate(['Bob balance:1'], 'iCo; DROP TABLE x'))
     except ValueError:

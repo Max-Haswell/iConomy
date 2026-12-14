@@ -1,11 +1,15 @@
 package com.iCo;
 
+import com.iCo.IO.Database;
 import com.iCo.IO.mini.Arguments;
 import com.iCo.IO.mini.Mini;
 import com.iCo.IO.mini.file.Manager;
 import com.iCo.command.Parser;
 import com.iCo.system.Transactions;
+import com.iCo.system.events.HoldingsUpdate;
 import com.iCo.util.Common;
+import com.iCo.util.Messaging;
+import com.iCo.util.nbt.ByteArrayTag;
 import com.iCo.util.nbt.CompoundTag;
 import com.iCo.util.nbt.NBTConstants;
 import com.iCo.util.nbt.NBTInputStream;
@@ -21,6 +25,7 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -33,7 +38,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * JUnit-проверки портирования и третьего аудита (v7.16). Не требуют
+ * JUnit-проверки портирования, третьего (v7.16) и четвёртого (v7.17)
+ * аудитов. Не требуют
  * Bukkit-сервера: тестируются только чистые Java-компоненты (MiNiDB, NBT,
  * форматирование, конфигурация, слой совместимости LWC).
  */
@@ -263,6 +269,135 @@ public class PortingSelfTest {
     @Test
     public void parserHandlerIsNullSafe() {
         assertEquals(null, new Parser().getHandler());
+    }
+
+    @Test
+    public void messagingColorCodesAndEscaping() {
+        assertEquals("\u00A72", Messaging.parse("<green>"));
+        assertEquals("&a \u00A7a \u00A7r \u00A7k",
+                Messaging.parse("&&a &A &r &k"));
+        assertTrue(Messaging.parse("&a", true).contains("\033["));
+        assertFalse("ANSI должен добавлять send(), а не colorize()",
+                Messaging.colorize("<green>").contains("\033"));
+    }
+
+    @Test
+    public void messagingArgumentIsSinglePass() {
+        LinkedHashMap<String, Object> args = new LinkedHashMap<String, Object>();
+        args.put("name", "+amount");
+        args.put("amount", Integer.valueOf(5));
+        assertEquals("+amount", Messaging.argument("+name", args));
+
+        args.clear();
+        args.put("a,b", "X");
+        assertEquals("X X", Messaging.argument("+a +b", args));
+    }
+
+    @Test
+    public void argumentsWithKeyPreservesValues() {
+        Arguments row = new Arguments("Bob");
+        row.setValue("balance", 30.0);
+        Arguments renamed = row.withKey("Ann");
+        assertEquals("ann", renamed.getKey());
+        assertEquals("30.0", renamed.getValue("balance"));
+        assertEquals("bob", row.getKey());
+    }
+
+    @Test
+    public void miniAlterIndexRenamesTheRowItself() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-alter-test").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "accounts.mini");
+            Arguments bob = new Arguments("Bob");
+            bob.setValue("balance", 30.0);
+            mini.addIndex(bob);
+            mini.update();
+
+            assertTrue(mini.alterIndex("bob", "Ann", false));
+            mini.update();
+
+            List<String> lines = Files.readAllLines(
+                    new File(directory, "accounts.mini").toPath(), Charset.forName("UTF-8"));
+            assertEquals(1, lines.size());
+            assertTrue("В файле остался старый ключ: " + lines.get(0),
+                    lines.get(0).startsWith("ann "));
+            Mini reloaded = new Mini(directory.getPath(), "accounts.mini");
+            assertTrue(reloaded.hasIndex("ann"));
+            assertFalse(reloaded.hasIndex("bob"));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void miniPrimitiveArraysAreNotWrittenAsObjectIds() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-array-test").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "arrays.mini");
+            mini.addIndex(new Arguments("Bob"));
+            assertTrue("addIndex должен быть виден до update()", mini.hasIndex("bob"));
+            mini.setArgument("bob", "values", new double[] { 1.5, 2.5 }, false);
+            mini.update();
+
+            Mini reloaded = new Mini(directory.getPath(), "arrays.mini");
+            assertEquals("1.5,2.5", reloaded.getArguments("bob").getValue("values"));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void parserCommandListHasNoDuplicates() {
+        Parser parser = new Parser();
+        parser.add("/money +name", null);
+        parser.add("/money -p|pay +name +amount:empty", null);
+        parser.add("/money -t|top", null);
+        assertEquals(1, parser.getCommands().length);
+        assertEquals("money", parser.getCommands()[0]);
+    }
+
+    @Test
+    public void byteArrayTagPrintsUnsignedHex() {
+        String text = new ByteArrayTag("B", new byte[] { (byte) -1, 0x0F }).toString();
+        assertTrue(text.contains("FF 0F"));
+        assertFalse(text.contains("FFFFFFFF"));
+    }
+
+    @Test
+    public void nbtAcceptsNullTagName() throws Exception {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        NBTOutputStream out = new NBTOutputStream(buffer, false);
+        out.writeTag(new StringTag(null, "x"));
+        out.close();
+
+        NBTInputStream in = new NBTInputStream(
+                new ByteArrayInputStream(buffer.toByteArray()), false);
+        Tag parsed = in.readTag();
+        in.close();
+        assertEquals("", parsed.getName());
+        assertEquals("x", ((StringTag) parsed).getValue());
+    }
+
+    @Test
+    public void jdbcUrlDoesNotDoublePrefix() {
+        assertEquals("jdbc:h2:mem:test", Database.jdbcUrl("h2:mem:test"));
+        assertEquals("jdbc:mysql://host/db", Database.jdbcUrl("jdbc:mysql://host/db"));
+        assertEquals("jdbc:", Database.jdbcUrl(null));
+    }
+
+    @Test
+    public void holdingsUpdateKeepsDebitDirection() {
+        HoldingsUpdate debit = new HoldingsUpdate("Bob", 100.0, 90.0, 10.0);
+        debit.setAmount(20.0);
+        assertEquals(80.0, debit.getBalance(), 0.0);
+
+        HoldingsUpdate credit = new HoldingsUpdate("Bob", 100.0, 110.0, 10.0);
+        credit.setAmount(20.0);
+        assertEquals(120.0, credit.getBalance(), 0.0);
+
+        HoldingsUpdate invalid = new HoldingsUpdate("Bob", 100.0, 90.0, 10.0);
+        invalid.setAmount(-5.0);
+        assertEquals(100.0, invalid.getBalance(), 0.0);
     }
 
     private static void cleanup(File directory) {

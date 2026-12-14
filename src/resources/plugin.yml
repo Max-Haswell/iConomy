@@ -126,7 +126,7 @@ permissions:
         examples:
           - "/money status Nijikokun"
     iConomy.accounts.status.set:
-        description: Set the status of an account (Visible (1), Hidden (0))
+        description: Set the status of an account (Visible (0), Hidden (1))
         default: op
         command: "/money status <account-name>"
         examples:

@@ -29,12 +29,11 @@ public final class ByteArrayTag extends Tag {
     @Override
     public String toString() {
         StringBuilder hex = new StringBuilder();
+        final char[] digits = "0123456789ABCDEF".toCharArray();
         for (byte b : value) {
-            String hexDigits = Integer.toHexString(b).toUpperCase();
-            if (hexDigits.length() == 1) {
-                hex.append("0");
-            }
-            hex.append(hexDigits).append(" ");
+            // Integer.toHexString(-1) давал "ffffffff" вместо "FF".
+            int unsigned = b & 0xFF;
+            hex.append(digits[unsigned >>> 4]).append(digits[unsigned & 0x0F]).append(' ');
         }
 
         String name = getName();

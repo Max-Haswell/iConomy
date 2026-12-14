@@ -30,9 +30,9 @@ public class Empty extends Handler {
 
         Accounts.empty();
 
-        String tag = template.color(Template.Node.TAG_MONEY);
+        String tag = template.raw(Template.Node.TAG_MONEY);
         template.set(Template.Node.ACCOUNTS_EMPTY);
-        Messaging.send(sender, tag + template.parse());
+        Messaging.send(sender, tag + template.parseRaw());
 
         return true;
     }

@@ -214,7 +214,11 @@ public class Mini {
      * @param entry Arguments value-mapped entries with Entry index for the initializer.
      */
     public synchronized void addIndex(Object index, Arguments entry) {
-        this.pushedIndexes.put(parseIndice(index), entry);
+        String key = parseIndice(index);
+        // Индекс должен быть виден hasIndex()/getArguments()/setArgument() до
+        // первой записи: иначе setArgument() сразу после addIndex() терялся.
+        this.Indexes.put(key, entry);
+        this.pushedIndexes.put(key, entry);
         this.changed = true;
     }
 
@@ -244,7 +248,9 @@ public class Mini {
 
         Arguments data = this.Indexes.get(parseIndice(original));
         this.removeIndex(original);
-        this.addIndex(updated, data);
+        // Ключ внутри Arguments тоже должен измениться: иначе в файл попадёт
+        // строка со СТАРЫМ именем, хотя индекс уже новый.
+        this.addIndex(updated, data.withKey(updated));
 
         if(update) this.update();
 
@@ -276,7 +282,10 @@ public class Mini {
      * @return Arguments
      */
     public synchronized Arguments getArguments(Object key) {
-        return this.Indexes.get(parseIndice(key));
+        // Возвращаем копию: внешний код не должен менять внутренний индекс
+        // минуя setArgument()/changed (правки тогда теряются при записи).
+        Arguments entry = this.Indexes.get(parseIndice(key));
+        return entry == null ? null : entry.copy();
     }
 
     /**
@@ -315,41 +324,25 @@ public class Mini {
 
     public synchronized void setArgument(Object index, Object key, Object value, boolean save) {
         String formatted = "";
+        // Раньше поддерживались только Object[] и int[]/String[]/char[]:
+        // double[], long[], boolean[] и др. попадали в файл как "[D@1a2b3c".
+        boolean collection = (value != null && value.getClass().isArray())
+                || value instanceof ArrayList;
 
-        if(value instanceof int[]) {
-            for(int v: (int[])value)
-                formatted += v + ",";
-        } else if(value instanceof String[]) {
-            for(String v: (String[])value)
-                formatted += v + ",";
-        } else if(value instanceof Double[]) {
-            for(Double v: (Double[])value)
-                formatted += v + ",";
-        } else if(value instanceof Boolean[]) {
-            for(Boolean v: (Boolean[])value)
-                formatted += v + ",";
-        } else if(value instanceof Long[]) {
-            for(Long v: (Long[])value)
-                formatted += v + ",";
-        } else if(value instanceof Float[]) {
-            for(Float v: (Float[])value)
-                formatted += v + ",";
-        } else if(value instanceof Byte[]) {
-            for(Byte v: (Byte[])value)
-                formatted += v + ",";
-        } else if(value instanceof char[]) {
-            for(char v: (char[])value)
-                formatted += v + ",";
+        if(value != null && value.getClass().isArray()) {
+            int length = java.lang.reflect.Array.getLength(value);
+            for(int i = 0; i < length; i++)
+                formatted += java.lang.reflect.Array.get(value, i) + ",";
         } else if(value instanceof ArrayList) {
             ArrayList data = (ArrayList)value;
             for(Object v: data)
                 formatted += v + ",";
         }
 
-        // Раньше результат substring() выбрасывался, а в значении оставалась
-        // хвостовая запятая; срез ещё и откусывал два символа вместо одного.
         if(formatted.length() > 0)
             formatted = formatted.substring(0, formatted.length() - 1);
+        else if(collection)
+            formatted = "";
         else
             formatted = String.valueOf(value);
 

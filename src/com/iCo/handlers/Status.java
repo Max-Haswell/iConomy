@@ -29,7 +29,7 @@ public class Status extends Handler {
             throw new InvalidUsage("You do not have permission to do that.");
 
         String name = arguments.get("name").getStringValue();
-        String tag = template.color(Template.Node.TAG_MONEY);
+        String tag = template.raw(Template.Node.TAG_MONEY);
         boolean self = false;
 
         if(!isConsole(sender))
@@ -43,7 +43,7 @@ public class Status extends Handler {
             template.set(Template.Node.ERROR_ACCOUNT);
             template.add("name", name);
 
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 
@@ -60,7 +60,7 @@ public class Status extends Handler {
             }
 
             template.add("status", current);
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
 
         } else {
             if(!hasPermissions(sender, "status+"))
@@ -73,11 +73,13 @@ public class Status extends Handler {
                 // Раньше /money status <игрок> abc ронял команду stack trace'ом.
                 throw new InvalidUsage("Invalid <white>status<rose>, must be integer.");
             }
+            if(status != 0 && status != 1)
+                throw new InvalidUsage("Invalid <white>status<rose>, must be 0 (visible) or 1 (hidden).");
             account.setStatus(status);
 
             template.set(Template.Node.ACCOUNTS_STATUS);
             template.add("status", status);
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
         }
 
         return true;

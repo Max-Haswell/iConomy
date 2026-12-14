@@ -122,6 +122,46 @@ public class Queried {
         return useMiniDB() || useInventoryDB() || useOrbDB();
     }
 
+    /**
+     * InventoryDB/OrbDB хранят деньги в .dat/опыте — сам носитель удалить
+     * нельзя, поэтому удалённый счёт помечается в accounts.mini.
+     */
+    public static boolean isRemoved(String name) {
+        if(!isFlat() || !(useInventoryDB() || useOrbDB()))
+            return false;
+
+        return database != null && database.hasIndex(name)
+                && argumentInt(database.getArguments(name), "removed", 0) == 1;
+    }
+
+    private static void markActive(String name) {
+        if(database.hasIndex(name))
+            database.setArgument(name, "removed", 0);
+    }
+
+    private static void markRemoved(String name) {
+        if(database.hasIndex(name)) {
+            database.setArgument(name, "removed", 1);
+        } else {
+            Arguments row = new Arguments(name);
+            row.setValue("balance", 0);
+            row.setValue("status", 0);
+            row.setValue("removed", 1);
+            database.addIndex(row.getKey(), row);
+        }
+    }
+
+    /** Имена из .dat и accounts.mini могут отличаться только регистром. */
+    private static List<String> uniqueAccountNames(List<String> names) {
+        LinkedHashSet<String> seen = new LinkedHashSet<String>();
+        List<String> result = new ArrayList<String>();
+        for(String name: names) {
+            if(name != null && seen.add(name.toLowerCase(Locale.US)))
+                result.add(name);
+        }
+        return result;
+    }
+
     /** Имя SQL-таблицы из конфига не должно стать инъекцией. */
     public static String safeTableName(String name) {
         return safeTableName(name, true);
@@ -250,8 +290,11 @@ public class Queried {
 
             accounts.addAll(database.getIndices().keySet());
 
-            return accounts == null ? new ArrayList<String>()
-                    : new ArrayList<String>(new LinkedHashSet<String>(accounts));
+            List<String> result = uniqueAccountNames(accounts);
+            for(Iterator<String> it = result.iterator(); it.hasNext();)
+                if(isRemoved(it.next()))
+                    it.remove();
+            return result;
         }
 
         try {
@@ -321,9 +364,11 @@ public class Queried {
 
         // В плоских БД один игрок может попасть и в список .dat, и в индексы
         // MiniDB; убираем дубли и не создаём счета при построении топа.
-        total = new ArrayList<String>(new LinkedHashSet<String>(total));
+        total = uniqueAccountNames(total);
         for (Iterator<String> it = total.iterator(); it.hasNext();) {
             String player = it.next();
+            if(isRemoved(player))
+                continue;
             if(isFlat()) {
                 accounts.add(new Account(player));
             } else {
@@ -351,25 +396,60 @@ public class Queried {
     }
 
     static boolean createAccount(String name, Double balance, Integer status) {
+        if(name == null || name.trim().isEmpty() || balance == null
+                || !Common.isFinite(balance.doubleValue()))
+            return false;
+        if(status == null)
+            status = Integer.valueOf(0);
+
         boolean created = false;
 
         if(isFlat()) {
             if(hasAccount(name))
                 return false;
 
-            if(useOrbDB())
-                if(iConomy.Server.getPlayer(name) != null)
+            boolean physical = useInventoryDB() || useOrbDB();
+            boolean resurrect = isRemoved(name);
+
+            if(!resurrect) {
+                if(useOrbDB() && iConomy.Server.getPlayer(name) != null)
                     return false;
-
-            if(useInventoryDB())
-                if(inventory.dataExists(name))
+                if(useInventoryDB() && inventory.dataExists(name))
                     return false;
+            }
 
-            Arguments Row = new Arguments(name);
-            Row.setValue("balance", balance);
-            Row.setValue("status", status);
+            if(resurrect) {
+                // Явное повторное создание снимает метку удаления.
+                markActive(name);
+                database.setArgument(name, "balance", balance);
+                database.setArgument(name, "status", status);
+            } else {
+                Arguments Row = new Arguments(name);
+                Row.setValue("balance", balance);
+                Row.setValue("status", status);
+                database.addIndex(Row.getKey(), Row);
+            }
 
-            database.addIndex(Row.getKey(), Row);
+            if(physical) {
+                try {
+                    if(useInventoryDB())
+                        inventory.setBalance(name, balance);
+
+                    if(useOrbDB()) {
+                        Player player = iConomy.Server.getPlayer(name);
+                        if(player != null) {
+                            long rounded = Math.round(Math.max(0.0, balance));
+                            int total = (int) Math.min(rounded, (long) Integer.MAX_VALUE);
+                            player.setTotalExperience(total);
+                            player.setExp(0);
+                        }
+                    }
+                } catch (RuntimeException ex) {
+                    Common.warn("[iCo] Не удалось записать физический баланс "
+                            + name + ": " + ex);
+                }
+            }
+
             database.update();
             created = true;
         } else {
@@ -416,6 +496,9 @@ public class Queried {
     }
 
     private static boolean removeAccount(String name, boolean announce) {
+        if(name == null || name.trim().isEmpty())
+            return false;
+
         Boolean removed = false;
 
         if(announce) {
@@ -426,23 +509,30 @@ public class Queried {
         }
 
         if(isFlat()) {
+            boolean physical = useInventoryDB() || useOrbDB();
+            if(physical) {
+                if(useInventoryDB() && (inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null))
+                    inventory.setBalance(name, 0);
+
+                if(useOrbDB()) {
+                    Player player = iConomy.Server.getPlayer(name);
+                    if(player != null) {
+                        player.setTotalExperience(0);
+                        player.setExp(0);
+                    }
+                }
+
+                // Без метки hasAccount() сразу видел бы .dat/опыт и счёт
+                // «воскресал»: /money remove сообщал об успехе, но ничего
+                // не удалял. Метка живёт в accounts.mini и переживает рестарт.
+                markRemoved(name);
+                database.update();
+                return true;
+            }
+
             if(database.hasIndex(name)) {
                 database.removeIndex(name);
                 removed = true;
-            }
-
-            if(useInventoryDB() && (inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null)) {
-                inventory.setBalance(name, 0);
-                removed = true;
-            }
-
-            if(useOrbDB()) {
-                Player player = iConomy.Server.getPlayer(name);
-                if(player != null) {
-                    player.setTotalExperience(0);
-                    player.setExp(0);
-                    removed = true;
-                }
             }
 
             if(removed)
@@ -474,9 +564,14 @@ public class Queried {
     }
 
     static boolean hasAccount(String name) {
+        if(name == null || name.trim().isEmpty())
+            return false;
+
         Boolean exists = false;
 
         if(isFlat()) {
+            if(isRemoved(name))
+                return false;
             if(useInventoryDB())
                 if (inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null)
                     return true;
@@ -494,7 +589,8 @@ public class Queried {
 
             try {
                 String t = table();
-                exists = run.query(c, "SELECT id FROM " + t + " WHERE username=?", returnBoolean, name.toLowerCase(Locale.US));
+                // SELECT 1 не зависит от наличия/имени суррогатного ключа.
+                exists = run.query(c, "SELECT 1 FROM " + t + " WHERE username=?", returnBoolean, name.toLowerCase(Locale.US));
             } catch (SQLException ex) {
                 Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
@@ -653,12 +749,12 @@ public class Queried {
             return false;
 
         double toBalance = getBalance(to);
-        double toEnding = toBalance + amount;
-        if (Double.isInfinite(toEnding) || Double.isNaN(toEnding))
+        double projected = toBalance + amount;
+        if (Double.isInfinite(projected) || Double.isNaN(projected))
             return false;
 
         HoldingsUpdate debit = new HoldingsUpdate(from, fromBalance, fromBalance - amount, amount);
-        HoldingsUpdate credit = new HoldingsUpdate(to, toBalance, toEnding, amount);
+        HoldingsUpdate credit = new HoldingsUpdate(to, toBalance, projected, amount);
         // Прямой callEvent падал при вызове из асинхронного плагина и в
         // утилитах без сервера; общий fire() проверяет главный поток.
         fire(debit);
@@ -666,16 +762,27 @@ public class Queried {
         if (debit.isCancelled() || credit.isCancelled())
             return false;
 
+        // Событие могло изменить сумму: записываем фактические значения.
+        double fromEnding = debit.getBalance();
+        double toEnding = credit.getBalance();
+        if(!Common.isFinite(fromEnding) || !Common.isFinite(toEnding)
+                || fromEnding > fromBalance || toEnding < toBalance)
+            return false;
+
         if (isFlat()) {
             try {
-                setBalanceQuietly(from, fromBalance - amount);
+                setBalanceQuietly(from, fromEnding);
                 setBalanceQuietly(to, toEnding);
                 logPayment(from, to, fromBalance, toBalance, amount);
                 return true;
             } catch (RuntimeException ex) {
                 // Откат обоих балансов: частичный перевод недопустим.
-                setBalanceQuietly(from, fromBalance);
-                setBalanceQuietly(to, toBalance);
+                try {
+                    setBalanceQuietly(from, fromBalance);
+                    setBalanceQuietly(to, toBalance);
+                } catch (RuntimeException rollback) {
+                    Common.warn("[iCo] Не удалось полностью откатить перевод: " + rollback);
+                }
                 Common.warn("[iCo] Перевод отменён, балансы восстановлены: " + ex);
                 return false;
             }
@@ -691,16 +798,16 @@ public class Queried {
             QueryRunner run = new QueryRunner();
             String t = table();
             int debited = run.update(c, "UPDATE " + t
-                    + " SET balance = balance - ? WHERE username = ? AND balance >= ?",
-                    amount, from.toLowerCase(Locale.US), amount);
+                    + " SET balance = ? WHERE username = ? AND balance >= ?",
+                    fromEnding, from.toLowerCase(Locale.US), amount);
             if (debited != 1) {
                 c.rollback();
                 return false;
             }
 
             int credited = run.update(c, "UPDATE " + t
-                    + " SET balance = balance + ? WHERE username = ?",
-                    amount, to.toLowerCase(Locale.US));
+                    + " SET balance = ? WHERE username = ?",
+                    toEnding, to.toLowerCase(Locale.US));
             if (credited != 1) {
                 c.rollback();
                 return false;
@@ -819,8 +926,9 @@ public class Queried {
             // getIndices() возвращает живую карту: удаление при обходе keySet()
             // бросало ConcurrentModificationException на MiniDB (бэкенд по умолчанию).
             for(String index: new ArrayList<String>(database.getIndices().keySet()))
-                if(argumentDouble(database.getArguments(index), "balance",
-                        Constants.Nodes.Balance.getDouble()) == Constants.Nodes.Balance.getDouble())
+                if(!isRemoved(index)
+                        && argumentDouble(database.getArguments(index), "balance",
+                            Constants.Nodes.Balance.getDouble()) == Constants.Nodes.Balance.getDouble())
                     database.removeIndex(index);
             
             database.update();
@@ -868,8 +976,17 @@ public class Queried {
             return;
 
         if(isFlat()) {
+            // Метки удалённых физических счетов должны пережить /money empty.
+            List<String> tombstones = new ArrayList<String>();
+            for(String index: database.getIndices().keySet())
+                if(isRemoved(index))
+                    tombstones.add(index);
+
             for(String index: new ArrayList<String>(database.getIndices().keySet()))
                 database.removeIndex(index);
+
+            for(String index: tombstones)
+                markRemoved(index);
 
             database.update();
 
@@ -957,8 +1074,15 @@ public class Queried {
         if (useInventoryDB() || useOrbDB()) {
             if(database.hasIndex(name)) {
                 database.setArgument(name, "status", status);
-                database.update();
+            } else {
+                // У физического счёта может не быть строки в accounts.mini:
+                // раньше /money status молча терял новый статус.
+                Arguments row = new Arguments(name);
+                row.setValue("balance", getBalance(name));
+                row.setValue("status", status);
+                database.addIndex(row.getKey(), row);
             }
+            database.update();
 
             return;
         }

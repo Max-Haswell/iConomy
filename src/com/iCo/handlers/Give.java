@@ -30,7 +30,7 @@ public class Give extends Handler {
             throw new InvalidUsage("You do not have permission to do that.");
 
         String name = arguments.get("name").getStringValue();
-        String tag = template.color(Template.Node.TAG_MONEY);
+        String tag = template.raw(Template.Node.TAG_MONEY);
         Double amount;
 
         if(name.equals("0"))
@@ -45,7 +45,7 @@ public class Give extends Handler {
             template.set(Template.Node.ERROR_ACCOUNT);
             template.add("name", name);
 
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 
@@ -56,7 +56,7 @@ public class Give extends Handler {
         template.add("name", name);
         template.add("amount", iConomy.format(amount));
 
-        Messaging.send(sender, tag + template.parse());
+        Messaging.send(sender, tag + template.parseRaw());
         return true;
     }
 }

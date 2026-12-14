@@ -40,7 +40,7 @@ public class Payment extends Handler {
 
         Player from = (Player) sender;
         String name = arguments.get("name").getStringValue();
-        String tag = template.color(Template.Node.TAG_MONEY);
+        String tag = template.raw(Template.Node.TAG_MONEY);
         Double amount;
 
         if(name.equals("0"))
@@ -56,7 +56,7 @@ public class Payment extends Handler {
 
         if(Common.matches(from.getName(), name)) {
             template.set(Template.Node.PAYMENT_SELF);
-            Messaging.send(sender, template.parse());
+            Messaging.send(sender, template.parseRaw());
             return false;
         }
 
@@ -64,7 +64,7 @@ public class Payment extends Handler {
             template.set(Template.Node.ERROR_ACCOUNT);
             template.add("name", name);
 
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 
@@ -73,7 +73,7 @@ public class Payment extends Handler {
 
         if(holdings.getBalance() < amount) {
             template.set(Template.Node.ERROR_FUNDS);
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 
@@ -81,14 +81,14 @@ public class Payment extends Handler {
         // списание откатывается и деньги не пропадают.
         if(!Queried.transfer(from.getName(), name, amount)) {
             template.set(Template.Node.ERROR_FUNDS);
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 
         template.set(Template.Node.PAYMENT_TO);
         template.add("name", name);
         template.add("amount", iConomy.format(amount));
-        Messaging.send(sender, tag + template.parse());
+        Messaging.send(sender, tag + template.parseRaw());
 
         Player to = iConomy.Server.getPlayer(name);
 
@@ -97,7 +97,7 @@ public class Payment extends Handler {
             template.add("name", from.getName());
             template.add("amount", iConomy.format(amount));
 
-            Messaging.send(to, tag + template.parse());
+            Messaging.send(to, tag + template.parseRaw());
         }
 
         return true;

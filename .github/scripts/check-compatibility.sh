@@ -350,6 +350,67 @@ expect_local "пустые bullets не попадают в notes" ".github/scri
 expect_local "CI проверяет свободный номер" ".github/workflows/release.yml" "Не удалось подобрать свободный номер версии"
 expect_local "версия без восьмеричных чисел" ".github/workflows/release.yml" '10#${MINOR}'
 
+log "-- Регрессии, закрытые четвёртым аудитом (v7.17) --"
+expect_local "отчёт четвёртого аудита" "AUDIT-4.md" "v7.17"
+expect_local "ANALYSIS: раздел четвёртого аудита" "ANALYSIS.md" "## 15."
+expect_local "COMPATIBILITY: раздел четвёртого аудита" "COMPATIBILITY.md" "## 9."
+expect_local "Cancellable: AccountCreation" "src/com/iCo/system/events/AccountCreation.java" "implements Cancellable"
+expect_local "Cancellable: AccountRemoval" "src/com/iCo/system/events/AccountRemoval.java" "implements Cancellable"
+expect_local "Cancellable: AccountReset" "src/com/iCo/system/events/AccountReset.java" "implements Cancellable"
+expect_local "Cancellable: HoldingsUpdate" "src/com/iCo/system/events/HoldingsUpdate.java" "implements Cancellable"
+expect_local "ANSI включается только для консоли" "src/com/iCo/util/Messaging.java" 'return terminal ? terminalize(parsed) : parsed;'
+expect_local "экранирование && через маркер" "src/com/iCo/util/Messaging.java" "ESCAPED_AMPERSAND"
+expect_local "подстановка аргументов за один проход" "src/com/iCo/util/Messaging.java" "TEMPLATE_VARIABLE"
+expect_local "colorize больше не решает за получателя" "src/com/iCo/util/Messaging.java" "Раньше здесь подставлялись ANSI-коды"
+expect_local "parseRaw защищён от пустого узла" "src/com/iCo/util/Template.java" "if(this.currentKey == null)"
+expect_local "Account.toString цветной" "src/com/iCo/system/Account.java" "template.color(Template.Node.TAG_MONEY)"
+expect_local "личный баланс отформатирован" "src/com/iCo/system/Account.java" 'template.add("balance", getHoldings().toString());'
+expect_local "Accounts.create устойчив к null" "src/com/iCo/system/Accounts.java" "Common.isFinite(balance.doubleValue())"
+expect_local "status принимает только 0 или 1" "src/com/iCo/handlers/Status.java" "status != 0 && status != 1"
+expect_local "переименование индекса меняет строку" "src/com/iCo/IO/mini/Mini.java" "data.withKey(updated)"
+expect_local "Arguments.withKey" "src/com/iCo/IO/mini/Arguments.java" "public Arguments withKey(Object key)"
+expect_local "getArguments возвращает копию" "src/com/iCo/IO/mini/Mini.java" "return entry == null ? null : entry.copy();"
+expect_local "массивы примитивов через reflection" "src/com/iCo/IO/mini/Mini.java" "java.lang.reflect.Array.getLength(value)"
+expect_local "список команд без дублей" "src/com/iCo/command/Parser.java" "command_list.contains(name)"
+expect_local "общий JDBC-префикс" "src/com/iCo/IO/Database.java" "public static String jdbcUrl(String url)"
+expect_local "выбор реально загруженного драйвера" "src/com/iCo/IO/Database.java" "availableDriverClass(type)"
+expect_local "null-учётные данные нормализованы" "src/com/iCo/IO/Database.java" 'username == null ? "" : username'
+expect_local "tableExists не требует id" "src/com/iCo/IO/Database.java" 'SELECT 1 FROM " + table + " WHERE 1=0'
+expect_local "hasAccount не требует id" "src/com/iCo/system/Queried.java" 'SELECT 1 FROM " + t + " WHERE username=?'
+expect_local "конверсия использует jdbcUrl" "src/com/iCo/iConomy.java" "Database.jdbcUrl(Constants.Nodes.ConvertURL.toString())"
+expect_local "InventoryDB ищет UUID-файл" "src/com/iCo/IO/InventoryDB.java" "uuidFile(name)"
+expect_local "InventoryDB показывает ник вместо UUID" "src/com/iCo/IO/InventoryDB.java" "displayName(file.substring"
+expect_local "имена .dat с дефисом разрешены" "src/com/iCo/IO/InventoryDB.java" "[A-Za-z0-9_-]{1,36}"
+expect_local "метка удалённого физического счёта" "src/com/iCo/system/Queried.java" "public static boolean isRemoved(String name)"
+expect_local "снятие метки при создании" "src/com/iCo/system/Queried.java" "private static void markActive(String name)"
+expect_local "вход игрока уважает метку" "src/com/iCo/listeners/players.java" "Queried.isRemoved(player.getName())"
+expect_local "список счетов без дублей по регистру" "src/com/iCo/system/Queried.java" "uniqueAccountNames(accounts)"
+expect_local "addIndex виден до update" "src/com/iCo/IO/mini/Mini.java" "this.Indexes.put(key, entry);"
+expect_local "HoldingsUpdate различает списание" "src/com/iCo/system/events/HoldingsUpdate.java" "debit ? previous - this.amount : previous + this.amount"
+expect_local "Holdings читает баланс события" "src/com/iCo/system/Holdings.java" "Event.getBalance()"
+expect_local "перевод читает баланс события" "src/com/iCo/system/Queried.java" "debit.getBalance()"
+expect_local "откат перевода не роняет команду" "src/com/iCo/system/Queried.java" "Не удалось полностью откатить перевод"
+expect_local "null-имя NBT безопасно" "src/com/iCo/util/nbt/NBTOutputStream.java" "if(name == null)"
+expect_local "TAG_List проверяет тип элементов" "src/com/iCo/util/nbt/NBTOutputStream.java" "TAG_List element does not match declared type"
+expect_local "ByteArrayTag печатает беззнаковый hex" "src/com/iCo/util/nbt/ByteArrayTag.java" "digits[unsigned >>> 4]"
+expect_local "импорт отклоняет NaN/Infinity" "tools/import-mini.py" "math.isfinite(parsed)"
+expect_local "plugin.yml: верные коды статуса" "src/resources/plugin.yml" "Visible (0), Hidden (1)"
+expect_local "BACKUP: реальный каталог players" "docs/BACKUP.md" "getWorldFolder()/players"
+expect_local "CONFIGURATION: опечатка исправлена" "docs/CONFIGURATION.md" "схема счетов с"
+expect_local "MIGRATION: раздел v7.17" "docs/MIGRATION.md" "Что изменилось в v7.17"
+expect_local "COMMANDS: коды статуса" "docs/COMMANDS.md" '0` — видимый, `1` — скрытый'
+expect_local "RELEASING: версия v7.17" "RELEASING.md" "v7.17"
+expect_local "generator: версия без хардкода" ".github/scripts/release-notes.py" "7.N"
+expect_local "workflow: PREV по достижимым тегам" ".github/workflows/release.yml" '--merged "${GITHUB_SHA}"'
+expect_local "JUnit: цвета и экранирование" "test/com/iCo/PortingSelfTest.java" "messagingColorCodesAndEscaping"
+expect_local "NBT self-test: беззнаковый hex" "tools/NBTSelfTest.java" "FF 0F"
+
+if grep -REqs 'Messaging\.send\([^;]*template\.parse\(\)' src/com/iCo --include='*.java'; then
+    fail "шаблон не должен разбираться дважды перед Messaging.send()"
+else
+    ok "шаблоны отправляются сырыми и разбираются один раз"
+fi
+
 log ""
 log "Итог: дрейф контракта = ${FAILURES}, предупреждений = ${WARNINGS}."
 if [[ "${FAILURES}" -gt 0 ]]; then

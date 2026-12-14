@@ -1,7 +1,11 @@
 package com.iCo.util;
 
 import com.iCo.iConomy;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.ChatColor;
@@ -30,6 +34,13 @@ public class Messaging {
      */
     private static final ThreadLocal<CommandSender> SENDER = new ThreadLocal<CommandSender>();
 
+    /** && защищает амперсанд от превращения в цвет; SOH-маркер не бывает в YAML. */
+    private static final String ESCAPED_AMPERSAND = "\001iCo-amp\001";
+    private static final Pattern COLOR_CODE =
+            Pattern.compile("&([0-9A-Fa-fKkLlMmNnOoRr])");
+    private static final Pattern TEMPLATE_VARIABLE =
+            Pattern.compile("\\+([A-Za-z0-9_]+)");
+
     /**
      * Converts a list of arguments into points.
      *
@@ -44,16 +55,23 @@ public class Messaging {
         if(arguments == null || arguments.isEmpty())
             return original;
 
-        for (String item: arguments.keySet()) {
-            if(item.contains(","))
-                for(String i: item.split(","))
-                    original = original.replace("+" + i, String.valueOf(arguments.get(item)));
-            else {
-                original = original.replace("+" + item, String.valueOf(arguments.get(item)));
-            }
-        }
+        // Один проход: значение +name не должно повторно подставляться как
+        // +amount, если такой ключ тоже есть в карте аргументов.
+        Map<String, Object> aliases = new HashMap<String, Object>();
+        for(Map.Entry<String, Object> entry: arguments.entrySet())
+            for(String alias: entry.getKey().split(","))
+                aliases.put(alias.trim(), entry.getValue());
 
-        return original;
+        Matcher matcher = TEMPLATE_VARIABLE.matcher(original);
+        StringBuffer out = new StringBuffer();
+        while(matcher.find()) {
+            Object value = aliases.get(matcher.group(1));
+            if(value != null)
+                matcher.appendReplacement(out,
+                        Matcher.quoteReplacement(String.valueOf(value)));
+        }
+        matcher.appendTail(out);
+        return out.toString();
     }
 
     /**
@@ -98,12 +116,61 @@ public class Messaging {
      * @return <code>String</code> - The parsed string after conversion.
      */
     public static String parse(String original) {
+        return parse(original, false);
+    }
+
+    /**
+     * @param terminal true готовит ANSI-коды для консоли; игроки ВСЕГДА
+     *                 получают обычные §-коды Bukkit, даже вне команды.
+     */
+    public static String parse(String original, boolean terminal) {
         if(original == null)
             return "";
 
-        original = colorize(original);
-        return original.replaceAll("(&([a-z0-9]))", "\u00A7$2").replace("&&", "&");
+        original = colorize(original).replace("&&", ESCAPED_AMPERSAND);
+        Matcher matcher = COLOR_CODE.matcher(original);
+        StringBuffer out = new StringBuffer();
+        while(matcher.find())
+            matcher.appendReplacement(out, Matcher.quoteReplacement(
+                    "\u00A7" + Character.toLowerCase(matcher.group(1).charAt(0))));
+        matcher.appendTail(out);
 
+        String parsed = out.toString().replace(ESCAPED_AMPERSAND, "&");
+        return terminal ? terminalize(parsed) : parsed;
+    }
+
+    /** §[0-9a-f] и §r -> ANSI; вызывается только для консольного получателя. */
+    private static String terminalize(String text) {
+        final String[] ansi = {
+            "\033[0;0m", "\033[0;34m", "\033[0;32m", "\033[1;36m",
+            "\033[0;31m", "\033[0;35m", "\033[0;33m", "\033[0;37m",
+            "\033[1;30m", "\033[0;34m", "\033[1;32m", "\033[1;36m",
+            "\033[1;31m", "\033[1;35m", "\033[1;33m", "\033[1;37m"
+        };
+        StringBuilder out = new StringBuilder();
+        for(int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if(c == '\u00A7' && i + 1 < text.length()) {
+                char code = Character.toLowerCase(text.charAt(i + 1));
+                if(code == 'r') {
+                    out.append("\033[0m");
+                    i++;
+                    continue;
+                }
+                int index = Character.digit(code, 16);
+                if(index >= 0 && index < ansi.length) {
+                    out.append(ansi[index]);
+                    i++;
+                    continue;
+                }
+                // §k..§o и неизвестные коды в консоли не нужны: не оставляем
+                // ни служебный символ, ни escape-последовательности игроку.
+                i++;
+                continue;
+            }
+            out.append(c);
+        }
+        return out.append("\033[0m").toString();
     }
 
     /**
@@ -123,26 +190,10 @@ public class Messaging {
         if(string == null)
             return "";
 
-        if(iConomy.TerminalSupport)
-            if(!(SENDER.get() instanceof Player))
-                string = string.replace("`r", "\033[1;31m")                  .replace("`R", "\033[0;31m")
-                        .replace("`y", "\033[1;33m")                         .replace("`Y", "\033[0;33m")
-                        .replace("`g", "\033[1;32m")                         .replace("`G", "\033[0;32m")
-                        .replace("`a", "\033[1;36m")                         .replace("`A", "\033[0;36m")
-                        .replace("`b", "\033[1;34m")                         .replace("`B", "\033[0;34m")
-                        .replace("`p", "\033[1;35m")                         .replace("`P", "\033[0;35m")
-                        .replace("`k", "\033[0;0m")                          .replace("`s", "\033[0;37m")
-                        .replace("`S", "\033[1;30m")                         .replace("`w", "\033[1;37m")
-                        .replace("<r>", "\033[0m")                           .replace("`e", "\033[0m")
-                        .replace("<silver>", "\033[0;37m")                   .replace("<gray>", "\033[1;30m")
-                        .replace("<rose>","\033[1;31m")                      .replace("<lime>","\033[1;32m")
-                        .replace("<aqua>","\033[1;36m")                      .replace("<pink>","\033[1;35m")
-                        .replace("<yellow>","\033[1;33m")                    .replace("<blue>","\033[1;34m")
-                        .replace("<black>", "\033[0;0m")                     .replace("<red>", "\033[0;31m")
-                        .replace("<green>", "\033[0;32m")                    .replace("<teal>", "\033[0;36m")
-                        .replace("<navy>", "\033[0;34m")                     .replace("<purple>", "\033[0;35m")
-                        .replace("<gold>", "\033[0;33m")                     .replace("<white>", "\033[1;37m") + "\033[0m";
-
+        // Раньше здесь подставлялись ANSI-коды, если ThreadLocal SENDER не
+        // был игроком. При рассылке вне команды (проценты, уведомления)
+        // SENDER == null, поэтому игрок получал escape-последовательности
+        // вместо цветов. Теперь colorize() нейтрален, а ANSI добавляет send().
         string = string.replace("`e", "")
                         .replace("`r", ChatColor.RED.toString())             .replace("`R", ChatColor.DARK_RED.toString())
                         .replace("`y", ChatColor.YELLOW.toString())          .replace("`Y", ChatColor.GOLD.toString())
@@ -224,7 +275,7 @@ public class Messaging {
      * @param message The message to be sent.
      */
     public static void send(Player player, String message) {
-        player.sendMessage(parse(message));
+        player.sendMessage(parse(message, false));
     }
 
     /**
@@ -239,7 +290,8 @@ public class Messaging {
      * @param message The message to be sent.
      */
     public static void send(CommandSender sender, String message) {
-        sender.sendMessage(parse(message));
+        sender.sendMessage(parse(message,
+                iConomy.TerminalSupport && !(sender instanceof Player)));
     }
 
     /**
@@ -251,6 +303,7 @@ public class Messaging {
     public static void send(String message) {
         CommandSender current = SENDER.get();
         if (current != null)
-            current.sendMessage(parse(message));
+            current.sendMessage(parse(message,
+                    iConomy.TerminalSupport && !(current instanceof Player)));
     }
 }

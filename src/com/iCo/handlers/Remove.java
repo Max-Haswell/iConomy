@@ -28,7 +28,7 @@ public class Remove extends Handler {
             throw new InvalidUsage("You do not have permission to do that.");
 
         String name = arguments.get("name").getStringValue();
-        String tag = template.color(Template.Node.TAG_MONEY);
+        String tag = template.raw(Template.Node.TAG_MONEY);
 
         if(name.equals("0"))
             throw new InvalidUsage("Missing <white>name<rose>: /money remove <name>");
@@ -36,20 +36,20 @@ public class Remove extends Handler {
         if(!Accounts.exists(name)) {
             template.set(Template.Node.ERROR_ACCOUNT);
             template.add("name", name);
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 
         if(!Accounts.remove(name)) {
             template.set(Template.Node.ERROR_REMOVE);
             template.add("name", name);
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 
         template.set(Template.Node.ACCOUNTS_REMOVE);
         template.add("name", name);
-        Messaging.send(sender, tag + template.parse());
+        Messaging.send(sender, tag + template.parseRaw());
         return true;
     }
 }

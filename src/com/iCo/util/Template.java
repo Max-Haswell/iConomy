@@ -124,7 +124,8 @@ public class Template {
     }
 
     public String parseRaw() {
-        if(this.currentKey == null && this.arguments.isEmpty())
+        // Без выбранного узла raw(null) может уронить YamlConfiguration.
+        if(this.currentKey == null)
             return null;
 
         return Messaging.argument(this.raw(this.currentKey), this.arguments);

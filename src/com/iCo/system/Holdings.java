@@ -35,19 +35,19 @@ public class Holdings {
             template.add("name", name);
             template.add("balance", toString());
 
-            Messaging.send(to, tag + template.parse());
+            Messaging.send(to, tag + template.parseRaw());
             return;
         }
 
         Player player = iConomy.Server.getPlayer(name);
         Template template = iConomy.newTemplate();
-        String tag = template.color(Template.Node.TAG_MONEY);
+        String tag = template.raw(Template.Node.TAG_MONEY);
 
         if(player == null)
             return;
         template.set(Template.Node.PERSONAL_BALANCE);
         template.add("balance", toString());
-        Messaging.send(player, tag + template.parse());
+        Messaging.send(player, tag + template.parseRaw());
     }
 
     public void add(double amount) {
@@ -108,8 +108,16 @@ public class Holdings {
         // пропускается, а не роняет команду NullPointerException.
         Queried.fire(Event);
 
-        if(!Event.isCancelled())
-            setBalance(ending);
+        if(!Event.isCancelled()) {
+            // Плагин мог изменить сумму через HoldingsUpdate.setAmount().
+            double result = Event.getBalance();
+            if(!Common.isFinite(result)) {
+                Common.warn("[iCo] Событие изменило баланс " + name
+                        + " на неконечное число; правка отменена.");
+                return;
+            }
+            setBalance(result);
+        }
     }
 
     @Override

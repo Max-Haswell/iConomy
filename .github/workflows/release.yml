@@ -171,7 +171,14 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          PREV="$(git describe --tags --match 'v7.*' --abbrev=0 2>/dev/null || true)"
+          # Берём старший тег v7.*, достижимый из собираемого коммита.
+          # git describe при повторном запуске на уже тегированном коммите
+          # вернул бы текущий тег и дал пустой список изменений.
+          PREV="$(git tag -l 'v7.*' --merged "${GITHUB_SHA}" --sort=-v:refname \
+              | grep -Fxv "${TAG}" | head -n 1 || true)"
+          if [[ -z "${PREV}" ]]; then
+            PREV="$(git describe --tags --match 'v7.*' --abbrev=0 2>/dev/null || true)"
+          fi
           export PREV SHA="${GITHUB_SHA}" REPO="${GITHUB_REPOSITORY}"
           python3 .github/scripts/release-notes.py
           cat RELEASE_NOTES.md

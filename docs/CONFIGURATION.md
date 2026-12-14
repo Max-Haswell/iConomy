@@ -21,6 +21,7 @@
 | `System.Interest.Amount.Percent` / `Percentage` | процент (поддерживаются оба ключа) |
 | `System.Interest.Amount.Cutoff`, `Minimum`, `Maximum` | ограничения начисления |
 | `System.Database.Type` | `MiniDB`, `InventoryDB`, `OrbDB`, `H2DB`, `MySQL`, `SQLite`, `Postgre` |
+| `System.Database.Conversion.URL` | URL старой базы; префикс `jdbc:` добавляется автоматически |
 | `System.Database.Table` | имя SQL-таблицы; проходит whitelist-валидацию |
 | `System.Database.URL`, `Username`, `Password` | параметры JDBC |
 | `System.Database.MajorItem`, `MinorItem` | материалы «физических» денег |
@@ -44,8 +45,10 @@ Bukkit 1.13+. Офлайн-NBT `players/*.dat` понимает оба вида 
 
 - `MiniDB` / `InventoryDB` / `OrbDB` → `transactions.mini`, ключ записи — `UUID`;
 - SQL → таблица `<System.Database.Table>_transactions`, создаётся автоматически;
-- схема_accounts с `v7.15` содержит nullable-колонку `uuid`, для существующих баз
-  выполняется `Migrate-Add-UUID.sql`.
+- схема счетов с `v7.15` содержит nullable-колонку `uuid`, для существующих баз
+  выполняется `Migrate-Add-UUID.sql`;
+- имя таблицы журнала всегда `<System.Database.Table>_transactions`: и создание,
+  и запись используют один `safeTableName()`.
 
 ## `Template.yml`
 

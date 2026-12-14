@@ -28,7 +28,7 @@ public class Top extends Handler {
             throw new InvalidUsage("You do not have permission to do that.");
 
         template.set(Template.Node.TOP_OPENING);
-        Messaging.send(sender, template.parse());
+        Messaging.send(sender, template.parseRaw());
 
         template.set(Template.Node.TOP_ITEM);
         List<Account> top = Accounts.getTopAccounts(5);
@@ -37,7 +37,7 @@ public class Top extends Handler {
             template.add("i", i + 1);
             template.add("name", account.name);
             template.add("amount", account.getHoldings().toString());
-            Messaging.send(sender, template.parse());
+            Messaging.send(sender, template.parseRaw());
         }
 
         return true;

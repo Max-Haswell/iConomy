@@ -29,27 +29,27 @@ public class Create extends Handler {
             throw new InvalidUsage("You do not have permission to do that.");
 
         String name = arguments.get("name").getStringValue();
-        String tag = template.color(Template.Node.TAG_MONEY);
+        String tag = template.raw(Template.Node.TAG_MONEY);
 
         if(name.equals("0"))
             throw new InvalidUsage("Missing <white>name<rose>: /money create <name>");
 
         if(Accounts.exists(name)) {
             template.set(Template.Node.ERROR_EXISTS);
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 
         if(!Accounts.create(name)) {
             template.set(Template.Node.ERROR_CREATE);
             template.add("name", name);
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 
         template.set(Template.Node.ACCOUNTS_CREATE);
         template.add("name", name);
-        Messaging.send(sender, tag + template.parse());
+        Messaging.send(sender, tag + template.parseRaw());
         return true;
     }
 }

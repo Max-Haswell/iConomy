@@ -365,7 +365,9 @@ public class iConomy extends JavaPlugin {
                 String table = Queried.safeTableName(Constants.Nodes.ConvertTable.toString());
                 String username = Constants.Nodes.ConvertUsername.toString();
                 String password = Constants.Nodes.ConvertPassword.toString();
-                String url = Constants.Nodes.ConvertURL.toString();
+                // Общий helper: конверсия 5.x -> 6.x работает и с URL без jdbc:,
+                // и с уже полностью оформленным JDBC-URL.
+                String url = Database.jdbcUrl(Constants.Nodes.ConvertURL.toString());
 
                 if(!Common.matches(from, "h2", "h2db", "h2sql", "mysql", "mysqldb",
                         "sqlite", "sqlite2", "sqlite3", "sqlitedb",

@@ -2,6 +2,7 @@ package com.iCo.command;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 
 public class Parser {
     // Linking those hashies.
@@ -48,13 +49,16 @@ public class Parser {
 
     public void add(String Command, Handler Handler) {
         String base = Command.split(SPLIT)[0];
+        String name = base.substring(1, base.length()).toLowerCase(Locale.US);
         this.commands.put(Command, Command.split(SPLIT));
 
         if(!this.handlers.containsKey(base.substring(1, base.length())))
             this.handlers.put(base.substring(1, base.length()), Handler);
 
         this.handlers.put(Command, Handler);
-        this.command_list.add(base.substring(1, base.length()).toLowerCase());
+        // getCommands() раньше возвращал "money" 12 раз — по числу команд.
+        if(!this.command_list.contains(name))
+            this.command_list.add(name);
     }
 
     public void setHelp(String command, String[] help) {
@@ -119,8 +123,6 @@ public class Parser {
     public String base() {
         if (message_split == null || message_split.length == 0) return null;
         for (String command : commands.keySet()) {
-            ArrayList<Object> container = new ArrayList<Object>();
-            Object[] objects = new Object[]{};
             String[] command_split = commands.get(command);
             int location = 0;
 
@@ -151,8 +153,6 @@ public class Parser {
     public String command() {
         if (message_split == null || message_split.length == 0) return null;
         for (String command : commands.keySet()) {
-            ArrayList<Object> container = new ArrayList<Object>();
-            Object[] objects = new Object[]{};
             String[] command_split = commands.get(command);
             int location = 0;
 
@@ -194,7 +194,6 @@ public class Parser {
         }
 
         for (String command : commands.keySet()) {
-            ArrayList<Object> container = new ArrayList<Object>();
             String[] command_split = commands.get(command);
             boolean foundCommand = false;
             int location = 0;
@@ -257,7 +256,6 @@ public class Parser {
                 ++location;
             }
 
-            if (container.size() > 0) return null;
             if (foundCommand) break;
         }
 

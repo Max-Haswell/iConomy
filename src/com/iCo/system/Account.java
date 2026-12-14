@@ -34,11 +34,11 @@ public class Account {
             return;
 
         Template template = iConomy.newTemplate();
-        String tag = template.color(Template.Node.TAG_MONEY);
+        String tag = template.raw(Template.Node.TAG_MONEY);
         template.set(Template.Node.PERSONAL_BALANCE);
-        template.add("balance", getHoldings().getBalance());
+        template.add("balance", getHoldings().toString());
 
-        Messaging.send(player, tag + template.parse());
+        Messaging.send(player, tag + template.parseRaw());
     }
 
     public Holdings getHoldings() {
@@ -73,11 +73,12 @@ public class Account {
     @Override
     public String toString() {
         Template template = iConomy.newTemplate();
-        String tag = template.raw(Template.Node.TAG_MONEY);
+        // Раньше возвращались сырые маркеры <green>/<white> без обработки.
+        String tag = template.color(Template.Node.TAG_MONEY);
         template.set(Template.Node.PLAYER_BALANCE);
         template.add("name", name);
-        template.add("balance", getHoldings().getBalance());
+        template.add("balance", getHoldings().toString());
 
-        return tag + template.parseRaw();
+        return tag + template.parse();
     }
 }

@@ -54,6 +54,8 @@ public final class NBTOutputStream implements Closeable {
     public void writeTag(Tag tag) throws IOException {
         int type = NBTUtils.getTypeCode(tag.getClass());
         String name = tag.getName();
+        if(name == null)
+            name = "";
         byte[] nameBytes = name.getBytes(NBTConstants.CHARSET);
         if(nameBytes.length > 0xFFFF)
             throw new IOException("NBT tag name is too long: " + nameBytes.length + " bytes");
@@ -193,10 +195,18 @@ public final class NBTOutputStream implements Closeable {
         List<Tag> tags = (List<Tag>) tag.getValue();
         int size = tags.size();
 
+        if(clazz == null)
+            throw new IOException("TAG_List has no element type");
+
         os.writeByte(NBTUtils.getTypeCode(clazz));
         os.writeInt(size);
         for (int i = 0; i < size; i++) {
-            writeTagPayload(tags.get(i));
+            Tag child = tags.get(i);
+            // Иначе объявленный тип списка и реальный payload расходятся и
+            // players/*.dat становится нечитаемым.
+            if(!clazz.isInstance(child))
+                throw new IOException("TAG_List element does not match declared type");
+            writeTagPayload(child);
         }
     }
 

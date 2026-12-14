@@ -31,7 +31,7 @@ public class Money extends Handler {
                 throw new InvalidUsage("You do not have permission to do that.");
 
         String name = arguments.get("name").getStringValue();
-        String tag = template.color(Template.Node.TAG_MONEY);
+        String tag = template.raw(Template.Node.TAG_MONEY);
 
         if(name.equals("0")) {
             if(isConsole(sender)) {
@@ -56,7 +56,7 @@ public class Money extends Handler {
             template.set(Template.Node.ERROR_ACCOUNT);
             template.add("name", name);
 
-            Messaging.send(sender, tag + template.parse());
+            Messaging.send(sender, tag + template.parseRaw());
             return false;
         }
 

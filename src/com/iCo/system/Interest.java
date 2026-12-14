@@ -115,7 +115,7 @@ public class Interest implements Runnable {
             Template template = new Template(directory, "Template.yml");
             template.set(Template.Node.INTEREST_ANNOUNCEMENT);
             template.add("amount", iConomy.format(gain));
-            Messaging.send(player, template.parse());
+            Messaging.send(player, template.parseRaw());
         }
     }
 }

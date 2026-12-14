@@ -15,6 +15,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Locale;
 
 /**
  * Controls access and database types
@@ -35,25 +36,26 @@ public class Database {
 
     public Database(String type, String url, String username, String password) throws MissingDriver {
         this.type = type;
-        this.url = "jdbc:" + url;
-        this.username = username;
-        this.password = password;
+        this.url = jdbcUrl(url);
+        this.username = username == null ? "" : username;
+        this.password = password == null ? "" : password;
         
         // Один источник истины: getType() неизвестный тип превращает в MiniDB,
         // поэтому и драйвер не ищем, и соединение SQL не открываем.
         if(!isSQL())
             return;
         
-        String[] candidates = driverClasses(type);
-        if(candidates.length == 0)
+        if(driverClasses(type).length == 0)
             return;
 
-        driver = candidates[0];
-
-        if(!loadDriverFor(type))
+        // Hikari должен получить РЕАЛЬНО загруженный класс: для старого
+        // Connector/J это com.mysql.jdbc.Driver, а не com.mysql.cj.jdbc.Driver.
+        String resolved = availableDriverClass(type);
+        if(resolved == null)
             throw new MissingDriver("JDBC-драйвер для " + type
                     + " не найден. Драйверы H2/SQLite/MySQL/PostgreSQL упакованы в JAR iConomy;"
                     + " проверьте целостность файла плагина.");
+        driver = resolved;
 
         HikariConfig config = new HikariConfig();
         config.setPoolName("iConomy-" + type);
@@ -68,6 +70,14 @@ public class Database {
         // а временная недоступность MySQL не должна ронять загрузку плагина.
         config.setInitializationFailTimeout(-1L);
         this.pool = new HikariDataSource(config);
+    }
+
+    /** URL из Config.yml может уже содержать jdbc:; не удваиваем префикс. */
+    public static String jdbcUrl(String url) {
+        String candidate = url == null ? "" : url.trim();
+        if(candidate.toLowerCase(Locale.US).startsWith("jdbc:"))
+            return candidate;
+        return "jdbc:" + candidate;
     }
 
     /**
@@ -91,13 +101,17 @@ public class Database {
         return new String[0];
     }
 
-    /** Регистрирует первый доступный драйвер для типа БД. */
-    public static boolean loadDriverFor(String type) {
+    /** Возвращает первый реально загрузившийся класс драйвера. */
+    public static String availableDriverClass(String type) {
         for(String className : driverClasses(type))
             if(DbUtils.loadDriver(className))
-                return true;
+                return className;
+        return null;
+    }
 
-        return false;
+    /** Регистрирует первый доступный драйвер для типа БД. */
+    public static boolean loadDriverFor(String type) {
+        return availableDriverClass(type) != null;
     }
 
     public Connection getConnection() throws SQLException {
@@ -150,7 +164,10 @@ public class Database {
             QueryRunner run = new QueryRunner();
 
             try {
-                exists = run.query(conn, "SELECT id FROM " + table, querySucceeded).booleanValue();
+                // WHERE 1=0: не сканируем таблицу и не требуем колонку id
+                // (её может не быть в унаследованных схемах).
+                exists = run.query(conn, "SELECT 1 FROM " + table + " WHERE 1=0",
+                        querySucceeded).booleanValue();
             }  finally {
                 DbUtils.close(conn);
             }

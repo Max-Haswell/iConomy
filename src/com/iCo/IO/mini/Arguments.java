@@ -133,8 +133,12 @@ public class Arguments {
     }
 
     public Arguments copy() {
-        // Копия должна сохранять регистр ключей оригинала.
-        Arguments copy = new Arguments(this.key, this.caseSensitive);
+        return this.withKey(this.key);
+    }
+
+    /** Копия записи с другим ключом: строка файла должна содержать НОВОЕ имя. */
+    public Arguments withKey(Object key) {
+        Arguments copy = new Arguments(key, this.caseSensitive);
 
         for(String k: this.values.keySet())
             copy.values.put(k, this.values.get(k));

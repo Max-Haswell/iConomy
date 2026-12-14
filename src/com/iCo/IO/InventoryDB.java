@@ -17,6 +17,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -65,12 +67,43 @@ public class InventoryDB {
         dataDir = new File(iConomy.Server.getWorlds().get(0).getWorldFolder(), "players");
     }
 
-    /** Имя счёта используется как имя файла — разрешаем только ник Minecraft. */
+    /** Имя счёта используется как имя файла — разрешаем ник и UUID. */
     private File playerFile(String name) {
-        if (name == null || !name.matches("[A-Za-z0-9_]{1,16}"))
+        // Современные офлайн-файлы называются UUID с дефисами; старое
+        // ограничение 16 символов без '-' делало такие счета невидимыми.
+        if (name == null || !name.matches("[A-Za-z0-9_-]{1,36}"))
             return null;
 
-        return new File(dataDir, name + ".dat");
+        File byName = new File(dataDir, name + ".dat");
+        if(byName.isFile())
+            return byName;
+
+        // HaswellCore может хранить players/<uuid>.dat; сопоставляем ник через
+        // OfflinePlayer.getUniqueId(), не перебирая весь каталог.
+        File byUuid = uuidFile(name);
+        return byUuid != null ? byUuid : byName;
+    }
+
+    private File uuidFile(String name) {
+        if(iConomy.Server == null)
+            return null;
+        try {
+            Method lookup = org.bukkit.Server.class.getMethod(
+                    "getOfflinePlayer", String.class);
+            Object offline = lookup.invoke(iConomy.Server, name);
+            if(offline == null)
+                return null;
+            Method uuid = org.bukkit.OfflinePlayer.class.getMethod("getUniqueId");
+            Object id = uuid.invoke(offline);
+            if(id == null)
+                return null;
+            File file = new File(dataDir, id + ".dat");
+            return file.isFile() ? file : null;
+        } catch (Exception ex) {
+            return null;
+        } catch (LinkageError ex) {
+            return null;
+        }
     }
 
     public List<String> getAllPlayers() {
@@ -82,9 +115,31 @@ public class InventoryDB {
 
         for (String file : files)
             if (file.endsWith(".dat"))
-                result.add(file.substring(0, file.length() - 4));
+                result.add(displayName(file.substring(0, file.length() - 4)));
 
         return result;
+    }
+
+    /** UUID-имя файла показываем в /money top ником, если ядро знает игрока. */
+    private String displayName(String base) {
+        if(iConomy.Server == null || base.indexOf('-') < 0)
+            return base;
+        try {
+            Method lookup = org.bukkit.Server.class.getMethod(
+                    "getOfflinePlayer", UUID.class);
+            Object offline = lookup.invoke(iConomy.Server, UUID.fromString(base));
+            if(offline == null)
+                return base;
+            Method name = org.bukkit.OfflinePlayer.class.getMethod("getName");
+            Object found = name.invoke(offline);
+            if(found != null && !String.valueOf(found).trim().isEmpty())
+                return String.valueOf(found);
+        } catch (Exception ex) {
+            // Неизвестный UUID или старое ядро: оставляем имя файла.
+        } catch (LinkageError ex) {
+            // Отличающееся API не должно ломать чтение каталога.
+        }
+        return base;
     }
 
     public boolean dataExists(String name) {
