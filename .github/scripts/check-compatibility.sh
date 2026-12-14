@@ -167,6 +167,23 @@ else
     fail "разделитель между разделами"
 fi
 expect_local "общие шаги установки без упоминания ядра" ".github/scripts/release-notes.py" "Удалите предыдущую версию \`iConomy\`, если она имеется."
+expect_local "описания берутся из тела коммита" ".github/scripts/release-notes.py" "%B"
+forbid_local "в описаниях нет счётчика файлов" ".github/scripts/release-notes.py" "Затронуто файлов"
+forbid_local "в описаниях нет шаблонной фразы про документацию" ".github/scripts/release-notes.py" "актуализация документации проекта"
+forbid_local "в таблице нет строки про проверки CI" ".github/scripts/release-notes.py" "сборка на JDK 8"
+# Пункты установки идут подряд: пустая строка между ними — лишний отступ.
+if python3 - ".github/scripts/release-notes.py" <<'PYCODE'
+import sys
+text = open(sys.argv[1], encoding='utf-8').read()
+ok = ('ниже.\n2. Положите' in text and 'сервера.\n3. Удалите' in text
+      and 'имеется.\n4. Перезапустите' in text)
+sys.exit(0 if ok else 1)
+PYCODE
+then
+    ok "между пунктами установки нет пустых строк"
+else
+    fail "между пунктами установки нет пустых строк"
+fi
 expect_local "CI использует шаблон release notes" ".github/workflows/release.yml" "python3 .github/scripts/release-notes.py"
 expect_local "заголовок релиза в стиле Haswell" ".github/workflows/release.yml" '--title "iConomy ${V}"'
 forbid_local "в release notes нет блока «Состав релиза»" ".github/scripts/release-notes.py" "Состав релиза"

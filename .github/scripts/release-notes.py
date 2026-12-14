@@ -5,7 +5,7 @@
 
     ### Внесённые изменения
     | # | Описание изменения | Коммит |
-    | 1 | **КАТЕГОРИЯ** (`путь/к/файлу`): описание. | [abcdef0](.../commit/...) |
+    | 1 | **КАТЕГОРИЯ** (`путь/к/файлу`): что именно изменилось. | [abcdef0](.../commit/...) |
 
     ---
 
@@ -13,11 +13,17 @@
     1. Скачайте ...
     ...
 
+Главное правило: каждая строка таблицы описывает изменение, внесённое именно
+в эту версию. Описания берутся из тела коммита — каждая строка вида «- ...»
+становится отдельной строкой таблицы. Если тело коммита пустое, строка
+строится из темы коммита и путей изменённых файлов. Шаблонных фраз,
+счётчиков файлов и отдельной строки про CI в таблице нет.
+
 Вызывается шагом «Generate release notes» в .github/workflows/release.yml.
 Все переменные приходят из окружения:
 
-    V       — версия без префикса, например 7.6         (обязательно)
-    TAG     — тег, например iConomy-v7.6                (обязательно)
+    V       — версия без префикса, например 7.10        (обязательно)
+    TAG     — тег, например iConomy-v7.10               (обязательно)
     SHA     — коммит релиза (по умолчанию HEAD)
     PREV    — предыдущий тег (пусто для первого релиза)
     REPO    — owner/name (по умолчанию Max-Haswell/iConomy)
@@ -98,25 +104,6 @@ def split_subject(subject):
     return '', subject.strip()
 
 
-def label_for(key, scope):
-    # Группу исходников называем по типу коммита (СОВМЕСТИМОСТЬ,
-    # ИСПРАВЛЕНИЕ, ...), остальные — по типу затронутых файлов.
-    if key == 'code' and scope in SCOPES:
-        return SCOPES[scope]
-    return GROUPS[key]
-
-
-GROUP_SUMMARY = {
-    'ci':     'обновление workflow, правил проверки и вспомогательных скриптов CI.',
-    'build':  'правки зависимостей, репозиториев и конфигурации сборки Maven.',
-    'tests':  'добавлены или обновлены автоматические проверки.',
-    'config': 'правки поставляемых файлов конфигурации и шаблонов.',
-    'docs':   'актуализация документации проекта.',
-    'code':   'изменения в исходном коде плагина.',
-    'other':  'прочие изменения в репозитории.',
-}
-
-
 def cell(text):
     """Экранирует всё, что может сломать таблицу Markdown."""
     return text.replace('|', r'\|').replace('\n', ' ').strip()
@@ -128,78 +115,63 @@ def changed_files(sha):
 
 
 # ---------------------------------------------------------------------------
-# Список коммитов релиза
+# Коммиты релиза: тема + содержательные строки из тела сообщения
 # ---------------------------------------------------------------------------
+
+SEP_REC = '\x1e'
+SEP_FIELD = '\x1f'
 
 if PREV:
     log = git('log', '--no-merges', '--reverse',
-              '--pretty=format:%H%x09%s', '%s..%s' % (PREV, SHA))
+              '--pretty=format:%H%x1f%B%x1e', '%s..%s' % (PREV, SHA))
 else:
-    log = git('log', '--no-merges', '-1', '--pretty=format:%H%x09%s', SHA)
+    log = git('log', '--no-merges', '-1',
+              '--pretty=format:%H%x1f%B%x1e', SHA)
 
 commits = []
-for line in log.splitlines():
-    if '\t' not in line:
+for record in log.split(SEP_REC):
+    record = record.strip('\n')
+    if not record.strip():
         continue
-    sha, subject = line.split('\t', 1)
-    commits.append((sha.strip(), subject.strip()))
+    sha, _, message = record.partition(SEP_FIELD)
+    lines = [line.rstrip() for line in message.strip().splitlines()]
+    subject = lines[0].strip() if lines else ''
+    bullets = [line.strip()[2:].strip() for line in lines[1:]
+               if line.strip().startswith('- ')]
+    commits.append((sha.strip(), subject, bullets))
 
 if not commits:
-    commits = [(SHA, 'Изменения в проекте')]
+    commits = [(SHA, 'Изменения в проекте', [])]
 
-# ---------------------------------------------------------------------------
-# Строки таблицы
-# ---------------------------------------------------------------------------
+
+def fallback_description(sha, subject):
+    """Если тело коммита пустое — описываем изменение темой коммита и путями."""
+    scope, text = split_subject(subject)
+    paths = changed_files(sha)
+    label = SCOPES.get(scope, GROUPS[category(paths[0])] if paths else GROUPS['other'])
+    shown = ', '.join('`%s`' % cell(path) for path in paths[:3])
+    if len(paths) > 3:
+        shown += ' и ещё %d' % (len(paths) - 3)
+    return '**%s**%s: %s' % (
+        label, ' (%s)' % shown if shown else '',
+        text or 'Изменения в проекте')
+
 
 rows = []
 number = 0
-
-for sha, subject in commits:
-    scope, description = split_subject(subject)
-    if not description:
-        description = 'Изменения в проекте'
-
-    groups = OrderedDict()
-    for path in changed_files(sha):
-        groups.setdefault(category(path), []).append(path)
-    if not groups:
-        groups['other'] = []
-
-    for index, (key, files) in enumerate(groups.items()):
+for sha, subject, bullets in commits:
+    for text in (bullets or [fallback_description(sha, subject)]):
         number += 1
-        label = label_for(key, scope)
-
-        shown = ', '.join('`%s`' % cell(path) for path in files[:3])
-        if len(files) > 3:
-            shown += ' и ещё %d' % (len(files) - 3)
-
-        head = '**%s**' % label
-        if shown:
-            head += ' (%s)' % shown
-
-        text = cell(description) if index == 0 else GROUP_SUMMARY[key]
-        if text and text[-1] not in '.!?':
-            text += '.'
-        tail = ' Затронуто файлов: %d.' % len(files) if files else ''
         link = '[%s](https://github.com/%s/commit/%s)' % (sha[:7], REPO, sha)
-        rows.append('| %d | %s: %s%s | %s |' % (
-            number, head, text, tail, link))
-
-# Отдельная строка про проверки — как в эталонном релизе LWC.
-number += 1
-last = commits[-1][0]
-rows.append('| %d | **ПРОВЕРКИ**: сборка на JDK 8, «Compatibility check '
-            '(HaswellCore / LWC / PermissionsEx)», «Verify artifact» и '
-            '«NBT round-trip (Forge player data)» — выполнены в GitHub Actions. '
-            '| [%s](https://github.com/%s/commit/%s) |' % (number, last[:7], REPO, last))
+        rows.append('| %d | %s | %s |' % (number, cell(text), link))
 
 # ---------------------------------------------------------------------------
 # Итоговый документ
 # ---------------------------------------------------------------------------
 
-# Заголовки третьего уровня: под ними GitHub не рисует горизонтальных линий
-# (в отличие от первого/второго уровня). Между разделами — явный разделитель.
+# Заголовки третьего уровня: под ними GitHub не рисует горизонтальных линий.
 # Строки таблицы идут подряд: пустая строка разорвала бы таблицу при рендеринге.
+# Пункты установки тоже идут подряд — без пустых строк между ними.
 notes = """### Внесённые изменения
 
 | # | Описание изменения | Коммит |
@@ -211,11 +183,8 @@ notes = """### Внесённые изменения
 ### Установка
 
 1. Скачайте `iConomy-v{V}.jar` из раздела **Assets** ниже.
-
 2. Положите файл в папку `plugins/` вашего сервера.
-
 3. Удалите предыдущую версию `iConomy`, если она имеется.
-
 4. Перезапустите сервер.
 """.format(rows='\n'.join(rows), V=V)
 
