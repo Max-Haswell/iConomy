@@ -159,12 +159,26 @@ expect_local "Thrun — демон" "src/com/iCo/util/Thrun.java" "setDaemon(tru
 expect_local "путь к данным игрока через getWorldFolder()" "src/com/iCo/IO/InventoryDB.java" "getWorldFolder()"
 expect_local "NBT понимает TAG_Int_Array" "src/com/iCo/util/nbt/NBTConstants.java" "TYPE_INT_ARRAY = 11"
 expect_local "компаратор балансов без потери точности" "src/com/iCo/system/Queried.java" "Double.compare("
-expect_local "единый шаблон release notes" ".github/scripts/release-notes.py" "**Внесённые изменения**"
+expect_local "единый шаблон release notes" ".github/scripts/release-notes.py" "### Внесённые изменения"
+expect_local "раздел установки третьего уровня" ".github/scripts/release-notes.py" "### Установка"
+if grep -Fxq -- '---' .github/scripts/release-notes.py; then
+    ok "разделитель между разделами"
+else
+    fail "разделитель между разделами"
+fi
+expect_local "общие шаги установки без упоминания ядра" ".github/scripts/release-notes.py" "Удалите предыдущую версию \`iConomy\`, если она имеется."
 expect_local "CI использует шаблон release notes" ".github/workflows/release.yml" "python3 .github/scripts/release-notes.py"
 expect_local "заголовок релиза в стиле Haswell" ".github/workflows/release.yml" '--title "iConomy ${V}"'
 forbid_local "в release notes нет блока «Состав релиза»" ".github/scripts/release-notes.py" "Состав релиза"
 forbid_local "в release notes нет ссылок на документацию внизу" ".github/scripts/release-notes.py" "Правило версионирования:"
-forbid_local "в release notes нет горизонтальных линий под заголовками" ".github/scripts/release-notes.py" "## "
+# Заголовки 1/2 уровня и жирные заголовки разделов запрещены: первые дают
+# линии под каждым заголовком, вторые — расхождение с эталоном. «### » сюда
+# не подходит: после двух решёток идёт третья, а не пробел.
+if grep -qE '^(#{1,2} |\*\*)(Внесённые изменения|Установка)' .github/scripts/release-notes.py; then
+    fail "в release notes только заголовки третьего уровня"
+else
+    ok "в release notes только заголовки третьего уровня"
+fi
 expect_local "H2 в JAR" "pom.xml" "<artifactId>h2</artifactId>"
 expect_local "SQLite-драйвер в JAR" "pom.xml" "<artifactId>sqlite-jdbc</artifactId>"
 expect_local "MySQL-драйвер в JAR" "pom.xml" "<artifactId>mysql-connector-j</artifactId>"
