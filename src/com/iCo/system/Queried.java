@@ -330,8 +330,6 @@ public class Queried {
         Boolean removed = false;
 
         if(useMiniDB() || useInventoryDB() || useOrbDB()) {
-            boolean removed = false;
-
             if(database.hasIndex(name)) {
                 database.removeIndex(name);
                 removed = true;
