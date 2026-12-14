@@ -12,6 +12,7 @@ import java.io.Reader;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.reflect.Method;
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -35,6 +36,9 @@ public class Common {
      * @return <code>Boolean</code> - True or false based on text.
      */
     public static boolean matches(String text, String... is) {
+        if(text == null || is == null)
+            return false;
+
         for (String s : is)
             if (text.equalsIgnoreCase(s))
                 return true;
@@ -174,54 +178,53 @@ public class Common {
 
             InputStream input = iConomy.class.getResourceAsStream("/resources/" + name);
 
-            if(input == null)
+            if(input == null) {
+                Common.warn("[iCo] В JAR отсутствует файл настроек: " + name);
                 continue;
+            }
 
             FileOutputStream output = null;
 
             try {
                 output = new FileOutputStream(actual);
                 byte[] buf = new byte[8192];
-                int length = 0;
+                int length;
 
                 while ((length = input.read(buf)) > 0)
                     output.write(buf, 0, length);
 
                 Common.log("[iCo] Default setup file written: " + name);
-            } catch (Exception e) {
+            } catch (IOException e) {
+                Common.warn("[iCo] Не удалось записать " + name + ": " + e);
             } finally {
                 try { if (input != null) input.close();
-                } catch (Exception e) { }
+                } catch (IOException e) { Common.warn("[iCo] Не удалось закрыть ресурс " + name + ": " + e); }
 
                 try { if (output != null) output.close();
-                } catch (Exception e) { }
+                } catch (IOException e) { Common.warn("[iCo] Не удалось закрыть " + name + ": " + e); }
             }
         }
     }
 
     public static String resourceToString(String name) {
         InputStream input = iConomy.class.getResourceAsStream("/resources/" + name);
+        if(input == null)
+            return null;
+
         Writer writer = new StringWriter();
         char[] buffer = new char[1024];
+        Reader reader = new BufferedReader(new InputStreamReader(input, Charset.forName("UTF-8")));
 
-        if(input != null) {
-            try {
-                int n;
-                Reader reader = new BufferedReader(new InputStreamReader(input));
-                while ((n = reader.read(buffer)) != -1)
-                    writer.write(buffer, 0, n);
-            } catch (IOException e) {
-                try {
-                    input.close();
-                } catch (IOException ex) { }
-                return null;
-            } finally {
-                try {
-                    input.close();
-                } catch (IOException e) { }
-            }
-        } else {
+        try {
+            int n;
+            while ((n = reader.read(buffer)) != -1)
+                writer.write(buffer, 0, n);
+        } catch (IOException e) {
+            Common.warn("[iCo] Не удалось прочитать ресурс " + name + ": " + e);
             return null;
+        } finally {
+            try { reader.close(); } catch (IOException e) { }
+            try { input.close(); } catch (IOException e) { }
         }
 
         String text = writer.toString().trim();

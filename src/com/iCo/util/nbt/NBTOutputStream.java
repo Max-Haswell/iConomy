@@ -55,6 +55,8 @@ public final class NBTOutputStream implements Closeable {
         int type = NBTUtils.getTypeCode(tag.getClass());
         String name = tag.getName();
         byte[] nameBytes = name.getBytes(NBTConstants.CHARSET);
+        if(nameBytes.length > 0xFFFF)
+            throw new IOException("NBT tag name is too long: " + nameBytes.length + " bytes");
 
         os.writeByte(type);
         os.writeShort(nameBytes.length);
@@ -205,6 +207,11 @@ public final class NBTOutputStream implements Closeable {
      */
     private void writeStringTagPayload(StringTag tag) throws IOException {
         byte[] bytes = tag.getValue().getBytes(NBTConstants.CHARSET);
+        // Длина строки в NBT — беззнаковый short. writeShort() молча
+        // переполняется и превращает файл игрока в нечитаемую структуру.
+        if(bytes.length > 0xFFFF)
+            throw new IOException("NBT string is too long: " + bytes.length + " bytes");
+
         os.writeShort(bytes.length);
         os.write(bytes);
     }

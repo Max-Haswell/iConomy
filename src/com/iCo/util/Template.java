@@ -53,11 +53,14 @@ public class Template {
 
     public Template set(String key) {
         this.currentKey = key;
+        // Аргументы от предыдущей команды не должны попадать в новое сообщение.
+        this.arguments.clear();
         return this;
     }
 
     public Template set(Node node) {
         this.currentKey = node.getKey();
+        this.arguments.clear();
         return this;
     }
 

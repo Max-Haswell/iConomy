@@ -21,6 +21,7 @@ import com.iCo.IO.exceptions.MissingDriver;
 import com.iCo.listeners.players;
 import com.iCo.system.Account;
 import com.iCo.system.Accounts;
+import com.iCo.system.Holdings;
 import com.iCo.system.Interest;
 import com.iCo.system.Queried;
 import com.iCo.util.Common;
@@ -192,6 +193,32 @@ public class iConomy extends JavaPlugin {
                                     run.update(c, SQL);
                                 } catch (SQLException ex) {
                                     Common.warn("[iCo] Ошибка создания таблицы: " + ex);
+                                } finally {
+                                    DbUtils.close(c);
+                                }
+                            } catch (SQLException ex) {
+                                Common.warn("[iCo] Ошибка подключения к БД: " + ex);
+                            }
+                        }
+                    }
+
+                    // Логирование транзакций на SQL-бэкендах раньше молча
+                    // отключалось: таблицы для записей просто не существовало.
+                    String txTable = Constants.Nodes.DatabaseTable.toString() + "_transactions";
+                    if(!Database.tableExists(txTable)) {
+                        String txSQL = Common.resourceToString("SQL/Core/Create-Table-transactions.sql");
+
+                        if(txSQL == null) {
+                            Common.warn("[iCo] Нет SQL-сценария для таблицы транзакций " + txTable);
+                        } else {
+                            txSQL = String.format(txSQL, txTable);
+                            try {
+                                QueryRunner run = new QueryRunner();
+                                Connection c = iConomy.Database.getConnection();
+                                try {
+                                    run.update(c, txSQL);
+                                } catch (SQLException ex) {
+                                    Common.warn("[iCo] Ошибка создания таблицы транзакций: " + ex);
                                 } finally {
                                     DbUtils.close(c);
                                 }
@@ -378,6 +405,10 @@ public class iConomy extends JavaPlugin {
         } catch (InvalidUsage ex) {
             Messaging.send(sender, ex.getMessage());
             return false;
+        } catch (RuntimeException ex) {
+            Common.error("Необработанная ошибка команды /money", ex);
+            Messaging.send(sender, "<rose>Внутренняя ошибка iConomy. Подробности в server.log.");
+            return false;
         }
     }
 
@@ -425,7 +456,7 @@ public class iConomy extends JavaPlugin {
      * @return String
      */
     public static String format(String account) {
-        return Accounts.get(account).getHoldings().toString();
+        return new Holdings(account).toString();
     }
 
     /**

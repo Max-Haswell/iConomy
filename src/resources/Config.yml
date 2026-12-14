@@ -57,7 +57,8 @@ System:
     # !!! Notice: This overrides seperate !!!
     Single: false
 
-  # Logs all monetary transactions passed through iConomy
+  # Logs all monetary transactions passed through iConomy.
+  # MiniDB/InventoryDB/OrbDB -> transactions.mini; SQL -> <Table>_transactions.
   Logging:
     Enabled: false
 

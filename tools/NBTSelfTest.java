@@ -82,8 +82,30 @@ public final class NBTSelfTest {
                 "знаковая длина TAG_String");
         expectIOException(new byte[] { 99, 0, 0 },
                 "неизвестный тип тега");
+        expectWriteIOException(new StringTag("TooLong", repeat('x', 0x10000)),
+                "строка длиннее unsigned short");
 
         System.out.println("NBT round-trip OK: Forge-теги и NBT предметов сохранены; битые данные отклонены");
+    }
+
+    private static void expectWriteIOException(Tag tag, String message) throws Exception {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        NBTOutputStream out = new NBTOutputStream(buffer);
+        try {
+            out.writeTag(tag);
+            throw new AssertionError("Слишком длинный NBT-тег принят без ошибки: " + message);
+        } catch (IOException expected) {
+            // Корректное поведение: запись отклонена до повреждения файла.
+        } finally {
+            out.close();
+        }
+    }
+
+    private static String repeat(char value, int count) {
+        StringBuilder builder = new StringBuilder(count);
+        for (int i = 0; i < count; i++)
+            builder.append(value);
+        return builder.toString();
     }
 
     private static void expectIOException(byte[] payload, String message) throws Exception {

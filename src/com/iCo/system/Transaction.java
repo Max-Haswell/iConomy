@@ -10,14 +10,14 @@ public class Transaction {
 
     public Transaction(String where) {
         this.where = where;
-        this.time = System.currentTimeMillis() / 1000;
+        this.time = System.currentTimeMillis();
     }
 
     public Transaction(String where, String from, String to) {
         this.where = where;
         this.from = from;
         this.to = to;
-        this.time = System.currentTimeMillis() / 1000;
+        this.time = System.currentTimeMillis();
     }
 
     public Transaction(long time, String where, String from, String to, Double fromBalance, Double toBalance, Double set, Double gain, Double loss) {

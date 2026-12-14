@@ -32,13 +32,9 @@ public class Database {
         this.username = username;
         this.password = password;
         
-        if(Common.matches(
-                type,
-                "itemdb", "item", "items", "inventory", "invdb", "inventorydb",
-                "flatfile", "ff", "mini", "minidb", "flat",
-                "orbdb", "orb", "exp", "xp", "xpdb", "expdb"
-            )
-        )
+        // Один источник истины: getType() неизвестный тип превращает в MiniDB,
+        // поэтому и драйвер не ищем, и соединение SQL не открываем.
+        if(!isSQL())
             return;
         
         String[] candidates = driverClasses(type);
@@ -148,50 +144,33 @@ public class Database {
     }
 
     public boolean isSQL() {
-        if(!Common.matches(
-                type,
-                "itemdb", "item", "items", "inventory", "invdb", "inventorydb",
-                "flatfile", "ff", "mini", "minidb", "flat",
-                "orbdb", "orb", "exp", "xp", "xpdb", "expdb"
-            )
-        )
-            return true;
-
-        return false;
+        switch (getType()) {
+            case MySQL:
+            case SQLite:
+            case Postgre:
+            case H2DB:
+                return true;
+            default:
+                return false;
+        }
     }
 
     public Mini getDatabase() {
-        if(!Common.matches(
-                type,
-                "itemdb", "item", "items", "inventory", "invdb", "inventorydb",
-                "flatfile", "ff", "mini", "minidb", "flat",
-                "orbdb", "orb", "exp", "xp", "xpdb", "expdb"
-            )
-        )
+        if(isSQL())
             return null;
 
         return new Mini(iConomy.directory.getPath(), "accounts.mini");
     }
 
     public Mini getTransactionDatabase() {
-        if(!Common.matches(
-                type,
-                "itemdb", "item", "items", "inventory", "invdb", "inventorydb",
-                "flatfile", "ff", "mini", "minidb", "flat",
-                "orbdb", "orb", "exp", "xp", "xpdb", "expdb"
-            )
-        )
+        if(isSQL())
             return null;
 
         return new Mini(iConomy.directory.getPath(), "transactions.mini");
     }
     
     public InventoryDB getInventoryDatabase() {
-        if(!Common.matches(
-                type,
-                "itemdb", "item", "items", "inv", "inventory", "invdb", "inventorydb"
-            )
-        )
+        if(getType() != Type.InventoryDB)
             return null;
         
         return new InventoryDB();

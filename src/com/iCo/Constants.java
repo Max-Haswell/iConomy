@@ -2,6 +2,7 @@ package com.iCo;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import org.bukkit.configuration.file.FileConfiguration;
@@ -68,32 +69,60 @@ public class Constants {
         }
 
         public Boolean getBoolean() {
-            return (Boolean) value;
+            if(value == null)
+                return false;
+            if(value instanceof Boolean)
+                return (Boolean) value;
+            return Boolean.parseBoolean(String.valueOf(value));
         }
 
         public Integer getInteger() {
-            if(value instanceof Double)
-                return ((Double) value).intValue();
-
-            return (Integer) value;
+            if(value == null)
+                return 0;
+            if(value instanceof Number)
+                return ((Number) value).intValue();
+            try {
+                return Integer.valueOf(String.valueOf(value));
+            } catch (NumberFormatException ex) {
+                return 0;
+            }
         }
 
         public Double getDouble() {
-            if(value instanceof Integer)
-                return (double) ((Integer) value).intValue();
-
-            return (Double) value;
+            if(value == null)
+                return 0.0;
+            if(value instanceof Number)
+                return ((Number) value).doubleValue();
+            try {
+                return Double.valueOf(String.valueOf(value));
+            } catch (NumberFormatException ex) {
+                return 0.0;
+            }
         }
 
         public Long getLong() {
-            if(value instanceof Integer)
-                return ((Integer) value).longValue();
-
-            return (Long) value;
+            if(value == null)
+                return 0L;
+            if(value instanceof Number)
+                return ((Number) value).longValue();
+            try {
+                return Long.valueOf(String.valueOf(value));
+            } catch (NumberFormatException ex) {
+                return 0L;
+            }
         }
 
+        @SuppressWarnings("unchecked")
         public List<String> getStringList() {
-            return (List<String>) value;
+            if(value == null)
+                return new ArrayList<String>();
+            if(value instanceof List) {
+                List<String> result = new ArrayList<String>();
+                for(Object item: (List<Object>) value)
+                    result.add(String.valueOf(item));
+                return result;
+            }
+            return Collections.singletonList(String.valueOf(value));
         }
 
         public void setValue(Object value) {

@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -111,6 +112,66 @@ public class Queried {
         return true;
     }
 
+    private static double argumentDouble(Arguments entry, String key, double fallback) {
+        if(entry == null || !entry.hasKey(key))
+            return fallback;
+        try {
+            return entry.getDouble(key).doubleValue();
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private static int argumentInt(Arguments entry, String key, int fallback) {
+        if(entry == null || !entry.hasKey(key))
+            return fallback;
+        try {
+            return entry.getInteger(key).intValue();
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private static int miniStatus(String name) {
+        return database.hasIndex(name)
+                ? argumentInt(database.getArguments(name), "status", 0) : 0;
+    }
+
+    private static void logBalanceChange(String where, String name, double original, double balance) {
+        if(!Constants.Nodes.Logging.getBoolean())
+            return;
+
+        double gain = balance - original;
+        double loss = original - balance;
+        if(gain < 0.0) gain = 0.0;
+        if(loss < 0.0) loss = 0.0;
+
+        Transactions.insert(new Transaction(where, "System", name)
+                .setFromBalance(original)
+                .setToBalance(balance)
+                .setGain(gain)
+                .setLoss(loss)
+                .setSet(balance));
+    }
+
+    private static void logPayment(String from, String to, double fromBalance, double toBalance, double amount) {
+        if(!Constants.Nodes.Logging.getBoolean())
+            return;
+
+        Transactions.insert(new Transaction("payment", from, to)
+                .setFromBalance(fromBalance)
+                .setToBalance(fromBalance - amount)
+                .setGain(0.0)
+                .setLoss(amount)
+                .setSet(fromBalance - amount));
+        Transactions.insert(new Transaction("payment", from, to)
+                .setFromBalance(toBalance)
+                .setToBalance(toBalance + amount)
+                .setGain(amount)
+                .setLoss(0.0)
+                .setSet(toBalance + amount));
+    }
+
     static List<String> accountList() {
         List<String> accounts = new ArrayList<String>();
 
@@ -124,7 +185,8 @@ public class Queried {
 
             accounts.addAll(database.getIndices().keySet());
 
-            return accounts;
+            return accounts == null ? new ArrayList<String>()
+                    : new ArrayList<String>(new LinkedHashSet<String>(accounts));
         }
 
         try {
@@ -143,11 +205,11 @@ public class Queried {
             Common.warn("[iCo] Database Error: " + ex);
         }
 
-        return accounts;
+        return accounts == null ? new ArrayList<String>()
+                : new ArrayList<String>(new LinkedHashSet<String>(accounts));
     }
 
     static List<Account> topAccounts(int amount) {
-        Accounts Accounts = new Accounts();
         List<Account> accounts = new ArrayList<Account>();
         List<Account> finals = new ArrayList<Account>();
         List<String> total = new ArrayList<String>();
@@ -168,7 +230,11 @@ public class Queried {
 
                 try{
                     String t = Constants.Nodes.DatabaseTable.toString();
-                    total = run.query(c, "SELECT username FROM " + t + " WHERE status <> 1 ORDER BY balance DESC LIMIT " + amount, returnList);
+                    // NULL-статус означает «не скрыт»; раньше такие счета
+                    // пропадали из /money top.
+                    total = run.query(c, "SELECT username FROM " + t
+                            + " WHERE (status IS NULL OR status <> 1)"
+                            + " ORDER BY balance DESC LIMIT " + amount, returnList);
                 } catch (SQLException ex) {
                     Common.warn("[iCo] Error issueing SQL query: " + ex);
                 } finally {
@@ -179,10 +245,16 @@ public class Queried {
             }
         }
 
+        if(total == null)
+            total = new ArrayList<String>();
+
+        // В плоских БД один игрок может попасть и в список .dat, и в индексы
+        // MiniDB; убираем дубли и не создаём счета при построении топа.
+        total = new ArrayList<String>(new LinkedHashSet<String>(total));
         for (Iterator<String> it = total.iterator(); it.hasNext();) {
             String player = it.next();
             if(useMiniDB() || useInventoryDB() || useOrbDB()) {
-                accounts.add(Accounts.get(player));
+                accounts.add(new Account(player));
             } else {
                 finals.add(new Account(player));
             }
@@ -258,14 +330,31 @@ public class Queried {
         Boolean removed = false;
 
         if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+            boolean removed = false;
+
             if(database.hasIndex(name)) {
                 database.removeIndex(name);
-                database.update();
-
-                return true;
+                removed = true;
             }
 
-            return false;
+            if(useInventoryDB() && (inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null)) {
+                inventory.setBalance(name, 0);
+                removed = true;
+            }
+
+            if(useOrbDB()) {
+                Player player = iConomy.Server.getPlayer(name);
+                if(player != null) {
+                    player.setTotalExperience(0);
+                    player.setExp(0);
+                    removed = true;
+                }
+            }
+
+            if(removed)
+                database.update();
+
+            return removed;
         }
 
         try {
@@ -295,7 +384,7 @@ public class Queried {
 
         if(useMiniDB() || useInventoryDB() || useOrbDB()) {
             if(useInventoryDB())
-                if (inventory.dataExists(name))
+                if (inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null)
                     return true;
 
             if(useOrbDB())
@@ -332,7 +421,7 @@ public class Queried {
 
         if(useMiniDB() || useInventoryDB() || useOrbDB()) {
             if(useInventoryDB())
-                if(inventory.dataExists(name))
+                if(inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null)
                     return inventory.getBalance(name);
 
             if(useOrbDB()) {
@@ -341,11 +430,8 @@ public class Queried {
                     return player.getTotalExperience();
             }
 
-            if(database.hasIndex(name)) {
-                Arguments entry = database.getArguments(name);
-                if (entry != null && entry.hasKey("balance"))
-                    return entry.getDouble("balance");
-            }
+            if(database.hasIndex(name))
+                return argumentDouble(database.getArguments(name), "balance", balance);
 
             return balance;
         }
@@ -372,82 +458,77 @@ public class Queried {
     }
 
     static void setBalance(String name, double balance) {
-        double original = 0.0, gain = 0.0, loss = 0.0;
+        setBalance(name, balance, "setBalance", true);
+    }
 
-        if(Constants.Nodes.Logging.getBoolean()) {
+    /** Изменение баланса без отдельной записи в журнал (журнал пишет вызывающий). */
+    static void setBalanceQuietly(String name, double balance) {
+        setBalance(name, balance, "setBalance", false);
+    }
+
+    private static void setBalance(String name, double balance, String where, boolean log) {
+        double original = 0.0;
+        boolean logging = log && Constants.Nodes.Logging.getBoolean();
+        if(logging)
             original = getBalance(name);
-            gain = balance - original;
-            loss = original - balance;
-        }
+
+        boolean changed = false;
 
         if(!hasAccount(name)) {
-            createAccount(name, balance, 0); 
-            
-            if(Constants.Nodes.Logging.getBoolean()) {
-                if(gain < 0.0) gain = 0.0;
-                if(loss < 0.0) loss = 0.0;
-
-                Transactions.insert(
-                    new Transaction(
-                        "setBalance", "System", name
-                    ).
-                    setFromBalance(original).
-                    setToBalance(balance).
-                    setGain(gain).
-                    setLoss(loss).
-                    setSet(balance)
-                );
-            }
-
-            return;
-        }
-
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
-            if(useInventoryDB())
-                if(inventory.dataExists(name)) {
-                    inventory.setBalance(name, balance); return;
+            createAccount(name, balance, 0);
+            changed = true;
+        } else if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+            if(useInventoryDB()) {
+                if(inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null) {
+                    inventory.setBalance(name, balance);
+                    changed = true;
+                } else if(database.hasIndex(name)) {
+                    database.setArgument(name, "balance", balance);
+                    changed = true;
                 }
-
-            if (useOrbDB()) {
+            } else if(useOrbDB()) {
                 Player gainer = iConomy.Server.getPlayer(name);
 
                 if(gainer != null) {
-                    // Раньше разница баланса отрабатывалась по одному очку
-                    // за итерацию (миллионы итераций = зависший сервер) и
-                    // портила шкалу опыта: setExp() принимает 0..1, а не 1..N.
                     long rounded = Math.round(Math.max(0.0, balance));
                     int total = (int) Math.min(rounded, (long) Integer.MAX_VALUE);
                     gainer.setTotalExperience(total);
                     gainer.setExp(0);
+                    changed = true;
+                } else if(database.hasIndex(name)) {
+                    database.setArgument(name, "balance", balance);
+                    changed = true;
                 }
-
-                return;
-            }
-
-            if(database.hasIndex(name)) {
+            } else if(database.hasIndex(name)) {
                 database.setArgument(name, "balance", balance);
+                changed = true;
+            }
+
+            if(changed)
                 database.update();
-            }
+        } else {
+            try {
+                QueryRunner run = new QueryRunner();
+                Connection c = iConomy.Database.getConnection();
 
-
-            return;
-        }
-
-        try {
-            QueryRunner run = new QueryRunner();
-            Connection c = iConomy.Database.getConnection();
-
-            try{
-                String t = Constants.Nodes.DatabaseTable.toString();
-                int update = run.update(c, "UPDATE " + t + " SET balance=? WHERE username=?", balance, name.toLowerCase(Locale.US));
+                try{
+                    String t = Constants.Nodes.DatabaseTable.toString();
+                    int update = run.update(c, "UPDATE " + t
+                            + " SET balance=? WHERE username=?",
+                            balance, name.toLowerCase(Locale.US));
+                    changed = update > 0;
+                } catch (SQLException ex) {
+                    Common.warn("[iCo] Error issueing SQL query: " + ex);
+                } finally {
+                    DbUtils.close(c);
+                }
             } catch (SQLException ex) {
-                Common.warn("[iCo] Error issueing SQL query: " + ex);
-            } finally {
-                DbUtils.close(c);
+                Common.warn("[iCo] Database Error: " + ex);
             }
-        } catch (SQLException ex) {
-            Common.warn("[iCo] Database Error: " + ex);
         }
+
+        if(logging && changed)
+            logBalanceChange(where, name, original, balance);
     }
 
     /**
@@ -482,13 +563,14 @@ public class Queried {
 
         if (useMiniDB() || useInventoryDB() || useOrbDB()) {
             try {
-                setBalance(from, fromBalance - amount);
-                setBalance(to, toEnding);
+                setBalanceQuietly(from, fromBalance - amount);
+                setBalanceQuietly(to, toEnding);
+                logPayment(from, to, fromBalance, toBalance, amount);
                 return true;
             } catch (RuntimeException ex) {
                 // Откат обоих балансов: частичный перевод недопустим.
-                setBalance(from, fromBalance);
-                setBalance(to, toBalance);
+                setBalanceQuietly(from, fromBalance);
+                setBalanceQuietly(to, toBalance);
                 Common.warn("[iCo] Перевод отменён, балансы восстановлены: " + ex);
                 return false;
             }
@@ -520,6 +602,7 @@ public class Queried {
             }
 
             c.commit();
+            logPayment(from, to, fromBalance, toBalance, amount);
             return true;
         } catch (SQLException ex) {
             Common.warn("[iCo] Ошибка перевода средств: " + ex);
@@ -576,7 +659,7 @@ public class Queried {
                 Player gainer = iConomy.Server.getPlayer(name);
 
                 if(gainer != null)
-                    setBalance(name, balance);
+                    setBalanceQuietly(name, balance);
             }
 
             if(Constants.Nodes.Logging.getBoolean()) {
@@ -622,7 +705,8 @@ public class Queried {
             // getIndices() возвращает живую карту: удаление при обходе keySet()
             // бросало ConcurrentModificationException на MiniDB (бэкенд по умолчанию).
             for(String index: new ArrayList<String>(database.getIndices().keySet()))
-                if(database.getArguments(index).getDouble("balance") == Constants.Nodes.Balance.getDouble())
+                if(argumentDouble(database.getArguments(index), "balance",
+                        Constants.Nodes.Balance.getDouble()) == Constants.Nodes.Balance.getDouble())
                     database.removeIndex(index);
             
             database.update();
@@ -713,16 +797,14 @@ public class Queried {
         if(!hasAccount(name))
             return -1;
 
-        if(useMiniDB()) {
-            Arguments entry = database.getArguments(name);
-            return (entry != null && entry.hasKey("status")) ? entry.getInteger("status") : 0;
-        }
+        if(useMiniDB())
+            return argumentInt(database.getArguments(name), "status", 0);
 
-        if (useInventoryDB()) 
-            return (inventory.dataExists(name)) ? 1 : (database.hasIndex(name)) ? database.getArguments(name).getInteger("status") : 0;
+        if (useInventoryDB())
+            return (inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null) ? 1 : miniStatus(name);
 
         if (useOrbDB())
-            return (iConomy.Server.getPlayer(name) != null) ? 1 : (database.hasIndex(name)) ? database.getArguments(name).getInteger("status") : 0;
+            return (iConomy.Server.getPlayer(name) != null) ? 1 : miniStatus(name);
 
         try {
             QueryRunner run = new QueryRunner();

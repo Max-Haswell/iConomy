@@ -24,7 +24,6 @@ public class Parser {
     private final String FCSPLIT = "|";
     private final String CSPLIT = "\\|";
     private final String SPLIT = " ";
-    private final String DVARIABLE = "\\:";
 
     // Mapping
     private Object[] mapping;
@@ -103,8 +102,21 @@ public class Parser {
         this.message_split = message.split(SPLIT);
     }
 
+    /** Ключ аргумента: `amount:empty` -> `amount`, `amount:` -> `amount`. */
+    private static String variableKey(String variable) {
+        int colon = variable.indexOf(':');
+        return colon >= 0 ? variable.substring(0, colon) : variable;
+    }
+
+    /** Значение по умолчанию: `amount:empty` -> `empty`, без значения -> `0`. */
+    private static Object variableDefault(String variable) {
+        int colon = variable.indexOf(':');
+        return (colon >= 0 && colon + 1 < variable.length())
+                ? variable.substring(colon + 1) : "0";
+    }
+
     public String base() {
-        if (message_split.length == 0) return null;
+        if (message_split == null || message_split.length == 0) return null;
         for (String command : commands.keySet()) {
             ArrayList<Object> container = new ArrayList<Object>();
             Object[] objects = new Object[]{};
@@ -113,6 +125,7 @@ public class Parser {
 
             if (command_split.length == 0) continue;
             for (String section : command_split) {
+                if (section.isEmpty()) continue;
                 String symbol = section.substring(0, 1);
                 String variable = section.substring(1, section.length());
                 boolean split = variable.contains(FCSPLIT);
@@ -135,7 +148,7 @@ public class Parser {
     }
 
     public String command() {
-        if (message_split.length == 0) return null;
+        if (message_split == null || message_split.length == 0) return null;
         for (String command : commands.keySet()) {
             ArrayList<Object> container = new ArrayList<Object>();
             Object[] objects = new Object[]{};
@@ -144,6 +157,7 @@ public class Parser {
 
             if (command_split.length == 0) continue;
             for (String section : command_split) {
+                if (section.isEmpty()) continue;
                 String symbol = section.substring(0, 1);
                 String variable = section.substring(1, section.length());
                 boolean split = variable.contains(FCSPLIT);
@@ -174,7 +188,7 @@ public class Parser {
     public ArrayList<Object> parse() {
         this.found = "";
 
-        if (message_split.length == 0) {
+        if (message_split == null || message_split.length == 0) {
             return new ArrayList<Object>();
         }
 
@@ -186,7 +200,7 @@ public class Parser {
 
             if (command_split.length == 0) continue;
             for (String section : command_split) {
-                String[] variables = new String[]{};
+                if (section.isEmpty()) continue;
                 String symbol = section.substring(0, 1);
                 String variable = section.substring(1, section.length());
                 boolean split = variable.contains(FCSPLIT);
@@ -224,59 +238,19 @@ public class Parser {
                 }
 
                 if (section.startsWith(VARIABLE)) {
-                    if (message_split.length <= location) {
-                        if (variable.contains(":")) {
-                            variables = variable.split(DVARIABLE);
-
-                            if (variables.length > 1) {
-                                arguments.put(variables[0], variables[1]);
-                            } else {
-                                arguments.put(variable, 0);
-                            }
-                        } else {
-                            arguments.put(variable, 0);
-                        }
-                    } else {
-                        if (variable.contains(":")) {
-                            variables = variable.split(DVARIABLE);
-
-                            if (variables.length > 1) {
-                                arguments.put(variables[0], message_split[location]);
-                            } else {
-                                arguments.put(variable, message_split[location]);
-                            }
-                        } else {
-                            arguments.put(variable, message_split[location]);
-                        }
-                    }
+                    String key = variableKey(variable);
+                    if (message_split.length <= location)
+                        arguments.put(key, variableDefault(variable));
+                    else
+                        arguments.put(key, message_split[location]);
                 }
 
                 if (section.startsWith(ENDVARIABLE)) {
-                    if (message_split.length <= location) {
-                        if (variable.contains(":")) {
-                            variables = variable.split(DVARIABLE);
-
-                            if (variables.length > 1) {
-                                arguments.put(variables[0], variables[1]);
-                            } else {
-                                arguments.put(variable, 0);
-                            }
-                        } else {
-                            arguments.put(variable, 0);
-                        }
-                    } else {
-                        if (variable.contains(":")) {
-                            variables = variable.split(DVARIABLE);
-
-                            if (variables.length > 1) {
-                                arguments.put(variables[0], combine(location, message_split, " "));
-                            } else {
-                                arguments.put(variable, combine(location, message_split, " "));
-                            }
-                        } else {
-                            arguments.put(variable, combine(location, message_split, " "));
-                        }
-                    }
+                    String key = variableKey(variable);
+                    if (message_split.length <= location)
+                        arguments.put(key, variableDefault(variable));
+                    else
+                        arguments.put(key, combine(location, message_split, " "));
                 }
 
                 ++location;

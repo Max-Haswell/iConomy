@@ -11,9 +11,8 @@ public class Accounts {
     }
 
     public Account get(String name) {
-        if(!Queried.hasAccount(name))
-            this.create(name);
-
+        // Раньше чтение счёта могло молча завести новый аккаунт.
+        // Создание остаётся только в явном методе create().
         return new Account(name);
     }
 

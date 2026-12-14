@@ -2,9 +2,15 @@ package com.iCo.system;
 
 import com.iCo.Constants;
 import com.iCo.IO.mini.Arguments;
+import com.iCo.IO.mini.Mini;
 import com.iCo.iConomy;
 import com.iCo.util.Common;
-import com.iCo.IO.mini.Mini;
+import com.iCo.util.org.apache.commons.dbutils.DbUtils;
+import com.iCo.util.org.apache.commons.dbutils.QueryRunner;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.UUID;
 
 public class Transactions {
     /**
@@ -13,16 +19,21 @@ public class Transactions {
      * @param data Transaction class
      */
     public static void insert(Transaction data) {
-        if (!Constants.Nodes.Logging.getBoolean())
+        if (!Constants.Nodes.Logging.getBoolean() || data == null)
+            return;
+        if (iConomy.Database == null)
             return;
 
-        if (Common.matches(iConomy.Database.getType().toString(), "inventorydb", "minidb", "orbdb")) {
+        if (!iConomy.Database.isSQL()) {
             Mini database = iConomy.Database.getTransactionDatabase();
 
-            if(database == null)
+            if (database == null)
                 return;
 
-            Arguments entry = new Arguments(data.time);
+            // Раньше индексом были секунды: несколько операций за одну секунду
+            // перезаписывали друг друга в transactions.mini.
+            Arguments entry = new Arguments(UUID.randomUUID().toString());
+            entry.setValue("time", data.time);
             entry.setValue("where", data.where);
             entry.setValue("from", data.from);
             entry.setValue("to", data.to);
@@ -35,6 +46,44 @@ public class Transactions {
             database.update();
 
             return;
+        }
+
+        insertSql(data);
+    }
+
+    /** Запись транзакции в SQL-бэкенд (раньше логирование молча пропадало). */
+    private static void insertSql(Transaction data) {
+        String table = Constants.Nodes.DatabaseTable.toString() + "_transactions";
+        String sql = "INSERT INTO " + table
+                + " (id, event_time, where_name, from_name, to_name,"
+                + " from_balance, to_balance, gain, loss, set_balance)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        Connection c = null;
+        try {
+            c = iConomy.Database.getConnection();
+            QueryRunner run = new QueryRunner();
+            run.update(c, sql,
+                    UUID.randomUUID().toString(),
+                    data.time,
+                    data.where,
+                    data.from,
+                    data.to,
+                    data.fromBalance,
+                    data.toBalance,
+                    data.gain,
+                    data.loss,
+                    data.set);
+        } catch (SQLException ex) {
+            Common.warn("[iCo] Не удалось записать транзакцию: " + ex);
+        } finally {
+            if (c != null) {
+                try {
+                    DbUtils.close(c);
+                } catch (SQLException ex) {
+                    Common.warn("[iCo] Не удалось закрыть соединение: " + ex);
+                }
+            }
         }
     }
 }

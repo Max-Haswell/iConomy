@@ -14,7 +14,6 @@ import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.Set;
 import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
     Copyright (c) 2011, Nijiko Yonskai (@nijikokun) <nijikokun@gmail.com>
@@ -109,7 +108,11 @@ public final class Manager {
     }
 
     private void log(Level level, Object message) {
-        Logger.getLogger("FileManager").log(level, String.valueOf(message));
+        String text = "[iCo/FileManager] " + String.valueOf(message);
+        if(message instanceof Throwable)
+            Common.error(text, (Throwable) message);
+        else
+            Common.warn(text);
     }
 
     public boolean exists() {

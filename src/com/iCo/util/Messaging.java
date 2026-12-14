@@ -35,6 +35,11 @@ public class Messaging {
      * @return <code>String</code> - The parsed string after converting arguments to variables (points)
      */
     public static String argument(String original, LinkedHashMap<String, Object> arguments) {
+        if(original == null)
+            return "";
+        if(arguments == null || arguments.isEmpty())
+            return original;
+
         for (String item: arguments.keySet()) {
             if(item.contains(","))
                 for(String i: item.split(","))
@@ -57,10 +62,13 @@ public class Messaging {
      * @return <code>String</code> - The parsed string after converting arguments to variables (points)
      */
     public static String argument(String original, Object[] arguments, Object[] points) {
-        if(arguments.length < 1)
+        if(original == null)
+            return "";
+        if(arguments == null || points == null || arguments.length < 1 || points.length < 1)
             return original;
 
-        for (int i = 0; i < arguments.length; i++) {
+        int length = Math.min(arguments.length, points.length);
+        for (int i = 0; i < length; i++) {
             if (String.valueOf(arguments[i]).contains(",")) {
                 for (String arg : String.valueOf(arguments[i]).split(",")) {
                     original = original.replace(arg, String.valueOf(points[i]));
@@ -86,6 +94,9 @@ public class Messaging {
      * @return <code>String</code> - The parsed string after conversion.
      */
     public static String parse(String original) {
+        if(original == null)
+            return "";
+
         original = colorize(original);
         return original.replaceAll("(&([a-z0-9]))", "\u00A7$2").replace("&&", "&");
 
@@ -105,6 +116,9 @@ public class Messaging {
      * @return <code>String</code> - The parsed string after conversion.
      */
     public static String colorize(String string) {
+        if(string == null)
+            return "";
+
         if(iConomy.TerminalSupport)
             if(!(sender instanceof Player))
                 string = string.replace("`r", "\033[1;31m")                  .replace("`R", "\033[0;31m")
