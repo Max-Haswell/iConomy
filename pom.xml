@@ -7,6 +7,8 @@
     <groupId>com.iCo</groupId>
     <artifactId>iConomy</artifactId>
     <packaging>jar</packaging>
+    <!-- Базовая версия. В CI .github/workflows/release.yml подставляет номер
+         очередного релиза через `mvn versions:set -DnewVersion=...`. -->
     <version>7.1</version>
 
     <name>iConomy</name>
@@ -16,14 +18,29 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
+    <!-- Репозитории 2015 года (repo.bukkit.org, mvn2.sk89q.com) недоступны.
+         Ниже — действующие зеркала артефактов org.bukkit:bukkit:1.7.9-R0.2
+         и com.nijikokun.bukkit:Permissions:2.7.4. -->
     <repositories>
         <repository>
-            <id>bukkit-repo</id>
-            <url>http://repo.bukkit.org/content/groups/public</url>
+            <id>carm</id>
+            <url>https://repo.carm.cc/repository/maven-public/</url>
         </repository>
         <repository>
-            <id>sk89q-mvn2</id>
-            <url>http://mvn2.sk89q.com/repo</url>
+            <id>enginehub</id>
+            <url>https://maven.enginehub.org/repo/</url>
+        </repository>
+        <repository>
+            <id>codemc-nms</id>
+            <url>https://repo.codemc.io/repository/nms/</url>
+        </repository>
+        <repository>
+            <id>md5net</id>
+            <url>https://repo.md-5.net/content/groups/public/</url>
+        </repository>
+        <repository>
+            <id>spigot</id>
+            <url>https://hub.spigotmc.org/nexus/content/groups/public/</url>
         </repository>
     </repositories>
 
@@ -38,6 +55,10 @@
             <groupId>com.nijikokun.bukkit</groupId>
             <artifactId>Permissions</artifactId>
             <version>2.7.4</version>
+            <scope>provided</scope>
+            <exclusions>
+                <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+            </exclusions>
         </dependency>
 
         <dependency>
@@ -45,6 +66,10 @@
             <artifactId>bukkit</artifactId>
             <version>1.7.9-R0.2</version>
             <type>jar</type>
+            <scope>provided</scope>
+            <exclusions>
+                <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+            </exclusions>
         </dependency>
 
         <dependency>
@@ -56,7 +81,8 @@
 
     <build>
         <defaultGoal>clean install</defaultGoal>
-        <finalName>${project.artifactId}</finalName>
+        <!-- Имя артефакта совпадает с тегом релиза: iConomy-v7.1.jar, iConomy-v7.2.jar ... -->
+        <finalName>${project.artifactId}-v${project.version}</finalName>
         <sourceDirectory>${basedir}/src/</sourceDirectory>
 
         <directory>target</directory>
@@ -87,7 +113,7 @@
             <plugin>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <groupId>org.apache.maven.plugins</groupId>
-                <version>2.5.1</version>
+                <version>3.8.1</version>
                 <configuration>
                     <source>1.6</source>
                     <target>1.6</target>
@@ -97,7 +123,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
-                <version>2.0</version>
+                <version>3.5.1</version>
                 <executions>
                     <execution>
                         <phase>package</phase>

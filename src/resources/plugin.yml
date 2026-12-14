@@ -1,7 +1,8 @@
 # General Data
 name: iConomy
 main: com.iCo.iConomy
-version: 7.1
+# Подставляется Maven из <version> проекта (в CI — номер очередного релиза).
+version: ${project.version}
 
 # Command Data
 commands:
