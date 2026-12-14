@@ -24,7 +24,11 @@ import org.bukkit.ChatColor;
  */
 public class Messaging {
 
-    private static CommandSender sender = null;
+    /**
+     * Получатель сообщений привязан к потоку команды, а не ко всему плагину:
+     * параллельные вызовы больше не перезаписывают друг друга.
+     */
+    private static final ThreadLocal<CommandSender> SENDER = new ThreadLocal<CommandSender>();
 
     /**
      * Converts a list of arguments into points.
@@ -120,7 +124,7 @@ public class Messaging {
             return "";
 
         if(iConomy.TerminalSupport)
-            if(!(sender instanceof Player))
+            if(!(SENDER.get() instanceof Player))
                 string = string.replace("`r", "\033[1;31m")                  .replace("`R", "\033[0;31m")
                         .replace("`y", "\033[1;33m")                         .replace("`Y", "\033[0;33m")
                         .replace("`g", "\033[1;32m")                         .replace("`G", "\033[0;32m")
@@ -185,7 +189,7 @@ public class Messaging {
      * @param player The player we wish to save for later.
      */
     public static void save(Player player) {
-        Messaging.sender = player;
+        SENDER.set(player);
     }
 
     /**
@@ -200,7 +204,12 @@ public class Messaging {
      * @param player The player we wish to save for later.
      */
     public static void save(CommandSender sender) {
-        Messaging.sender = sender;
+        SENDER.set(sender);
+    }
+
+    /** Очищает контекст потока после обработки команды. */
+    public static void clear() {
+        SENDER.remove();
     }
 
     /**
@@ -240,8 +249,8 @@ public class Messaging {
      * @see Messaging#save(CommandSender)
      */
     public static void send(String message) {
-        if (Messaging.sender != null) {
-            sender.sendMessage(parse(message));
-        }
+        CommandSender current = SENDER.get();
+        if (current != null)
+            current.sendMessage(parse(message));
     }
 }

@@ -1,65 +1,97 @@
 package com.iCo.util;
 
+import com.iCo.iConomy;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import org.bukkit.scheduler.BukkitTask;
+
 /**
- * Фоновая задача iConomy.
+ * Асинхронная SQL-задача iConomy.
  *
  * <p>Исторически это был обычный non-daemon {@link Thread}: при остановке
  * HaswellCore такой поток мог продолжать работу после {@code onDisable()} и
- * обращаться к уже обнулённым статическим полям, а JVM не завершалась, пока
- * поток не закончит. Теперь потоки демонические, отслеживаются и явно
- * останавливаются при выключении плагина.</p>
+ * обращаться к уже закрытому пулу соединений. Сначала потоки стали демонами,
+ * а в v7.15 задачи передаются в {@code BukkitScheduler.runTaskAsynchronously}:
+ * ядро само останавливает их при выключении плагина, а задачи можно отменить
+ * через {@link #shutdown()}. Если Bukkit ещё недоступен (тесты, утилиты
+ * импорта), остаётся фолбэк на daemon-поток.</p>
  *
  * <p>Задачи, которые обращаются к Bukkit API (инвентари, опыт, список
  * онлайн-игроков), сюда передавать нельзя — они выполняются в главном потоке
  * сервера (см. {@code iConomy.onEnable()}).</p>
  */
-public class Thrun extends Thread {
-    private static final List<Thrun> ACTIVE = Collections.synchronizedList(new ArrayList<Thrun>());
+public final class Thrun {
+    private static final List<BukkitTask> TASKS = Collections.synchronizedList(new ArrayList<BukkitTask>());
+    private static final List<Thread> FALLBACK = Collections.synchronizedList(new ArrayList<Thread>());
     private static volatile int sequence = 0;
 
-    private final Runnable r;
+    private Thrun() { }
 
-    public Thrun(Runnable r) {
-        this.r = r;
-        setDaemon(true);
-        setName("iConomy-worker-" + (++sequence));
+    public static void init(Runnable r) {
+        schedule(r);
     }
 
-    @Override
-    public void run() {
-        try {
-            r.run();
-        } finally {
-            ACTIVE.remove(this);
+    private static void schedule(final Runnable r) {
+        iConomy plugin = iConomy.getPlugin();
+        if(plugin != null && plugin.isEnabled()) {
+            try {
+                BukkitTask task = plugin.getServer().getScheduler().runTaskAsynchronously(
+                        plugin, new Runnable() {
+                            public void run() {
+                                try {
+                                    r.run();
+                                } catch (RuntimeException ex) {
+                                    Common.warn("[iCo] Ошибка асинхронной SQL-задачи: " + ex);
+                                }
+                            }
+                        });
+                TASKS.add(task);
+                prune();
+                return;
+            } catch (RuntimeException ex) {
+                Common.warn("[iCo] Планировщик Bukkit недоступен, используется daemon-поток: " + ex);
+            }
+        }
+
+        Thread thread = new Thread(r, "iConomy-worker-" + (++sequence));
+        thread.setDaemon(true);
+        FALLBACK.add(thread);
+        thread.start();
+        prune();
+    }
+
+    private static void prune() {
+        synchronized (FALLBACK) {
+            for(int i = FALLBACK.size() - 1; i >= 0; i--)
+                if(!FALLBACK.get(i).isAlive())
+                    FALLBACK.remove(i);
         }
     }
 
-    public static Thrun init(Runnable r) {
-        Thrun tr = new Thrun(r);
-        ACTIVE.add(tr);
-        tr.start();
-        return tr;
-    }
-
-    /**
-     * Вызывается из {@code onDisable()} до обнуления статических полей плагина:
-     * даёт фоновым задачам шанс завершиться и не даёт им писать в мёртвую БД.
-     */
+    /** Вызывается из {@code onDisable()} до закрытия пула соединений. */
     public static void shutdown() {
-        List<Thrun> pending;
-        synchronized (ACTIVE) {
-            pending = new ArrayList<Thrun>(ACTIVE);
-            ACTIVE.clear();
+        List<BukkitTask> pending;
+        synchronized (TASKS) {
+            pending = new ArrayList<BukkitTask>(TASKS);
+            TASKS.clear();
+        }
+        for(BukkitTask task : pending) {
+            try {
+                task.cancel();
+            } catch (RuntimeException ignored) { }
         }
 
-        for (Thrun thread : pending) {
-            if (!thread.isAlive())
+        List<Thread> threads;
+        synchronized (FALLBACK) {
+            threads = new ArrayList<Thread>(FALLBACK);
+            FALLBACK.clear();
+        }
+        for(Thread thread : threads) {
+            if(!thread.isAlive())
                 continue;
-
             thread.interrupt();
             try {
                 thread.join(1000L);

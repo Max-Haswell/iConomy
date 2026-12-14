@@ -5,8 +5,8 @@ import com.iCo.IO.mini.Arguments;
 import com.iCo.IO.mini.Mini;
 import com.iCo.iConomy;
 import com.iCo.util.Common;
-import com.iCo.util.org.apache.commons.dbutils.DbUtils;
-import com.iCo.util.org.apache.commons.dbutils.QueryRunner;
+import org.apache.commons.dbutils.DbUtils;
+import org.apache.commons.dbutils.QueryRunner;
 
 import java.sql.Connection;
 import java.sql.SQLException;

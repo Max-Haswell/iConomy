@@ -14,7 +14,7 @@ import org.bukkit.command.CommandSender;
 public class Help extends Handler {
 
     public Help(iConomy plugin) {
-        super(plugin, plugin.Template);
+        super(plugin);
     }
 
     @Override

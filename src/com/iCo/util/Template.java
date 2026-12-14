@@ -3,6 +3,8 @@ package com.iCo.util;
 import java.io.File;
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -13,10 +15,26 @@ public class Template {
     private LinkedHashMap<String, Object> arguments;
     private String currentKey;
 
+    /** Один разобранный YAML на файл: новый экземпляр Template больше не
+     *  перечитывает диск на каждое сообщение. */
+    private static final Map<String, FileConfiguration> CACHE =
+            new ConcurrentHashMap<String, FileConfiguration>();
+
     public Template(String directory, String filename) {
         this.tplFile = new File(directory, filename);
-        this.tpl = YamlConfiguration.loadConfiguration(tplFile);
+        String path = this.tplFile.getAbsolutePath();
+        FileConfiguration cached = CACHE.get(path);
+        if(cached == null) {
+            cached = YamlConfiguration.loadConfiguration(tplFile);
+            CACHE.put(path, cached);
+        }
+        this.tpl = cached;
         this.arguments = new LinkedHashMap<String, Object>();
+    }
+
+    /** Сбрасывает кэш при /reload, чтобы правки Template.yml подхватились. */
+    public static void clearCache() {
+        CACHE.clear();
     }
 
     public void update(LinkedHashMap<String, String> nodes) throws IOException {

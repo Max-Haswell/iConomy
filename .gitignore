@@ -1,2 +1,10 @@
 .idea
 *.iml
+.classpath
+.project
+.settings/
+target/
+RELEASE_NOTES.md
+*.class
+__pycache__/
+*.pyc

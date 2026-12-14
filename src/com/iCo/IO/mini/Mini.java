@@ -8,6 +8,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
+import java.util.Map;
 
 /**
     Copyright (c) 2011, Nijiko Yonskai (@nijikokun) <nijikokun@gmail.com>
@@ -137,7 +138,7 @@ public class Mini {
         this.read(true);
     }
 
-    private void read(boolean pushed) {
+    private synchronized void read(boolean pushed) {
         this.Database = new Manager(this.folder, this.database, true);
         this.Database.removeDuplicates();
         this.Database.read();
@@ -178,7 +179,7 @@ public class Mini {
      * @param index (<code>String</code>) Index value or name
      * @return
      */
-    public boolean hasIndex(Object index) {
+    public synchronized boolean hasIndex(Object index) {
         return this.Indexes.containsKey(parseIndice(index));
     }
 
@@ -187,8 +188,10 @@ public class Mini {
      *
      * @return LinkedHashMap<String, Arguments>
      */
-    public LinkedHashMap<String, Arguments> getIndices() {
-        return this.Indexes;
+    public synchronized LinkedHashMap<String, Arguments> getIndices() {
+        // Возвращаем копию: внешний код больше не может менять внутреннюю карту
+        // во время обхода и не получает ConcurrentModificationException.
+        return new LinkedHashMap<String, Arguments>(this.Indexes);
     }
 
     /**
@@ -208,7 +211,7 @@ public class Mini {
      * @param index Entry index in database, used to grab value-mapped data later on.
      * @param entry Arguments value-mapped entries with Entry index for the initializer.
      */
-    public void addIndex(Object index, Arguments entry) {
+    public synchronized void addIndex(Object index, Arguments entry) {
         this.pushedIndexes.put(parseIndice(index), entry);
         this.changed = true;
     }
@@ -234,7 +237,7 @@ public class Mini {
      * @param update (<code>Boolean</code>) Update database after alter or wait until update()
      * @return boolean - true or false depending on the existence of the original index.
      */
-    public boolean alterIndex(Object original, String updated, boolean update) {
+    public synchronized boolean alterIndex(Object original, String updated, boolean update) {
         if(!hasIndex(original) || hasIndex(updated)) return false;
 
         Arguments data = this.Indexes.get(parseIndice(original));
@@ -251,7 +254,7 @@ public class Mini {
      *
      * @param key (<code>String</code>) Index value or name.
      */
-    public void removeIndex(Object key) {
+    public synchronized void removeIndex(Object key) {
         Arguments entry = this.Indexes.get(parseIndice(key));
         if (entry == null)
             return;
@@ -266,7 +269,7 @@ public class Mini {
      * @param key Database line Index used when setting the value-map
      * @return Arguments
      */
-    public Arguments getArguments(Object key) {
+    public synchronized Arguments getArguments(Object key) {
         return this.Indexes.get(parseIndice(key));
     }
 
@@ -293,7 +296,7 @@ public class Mini {
      * @param value (<code>String</code>) Value of the value map
      * @param save (<code>Boolean</code>) Update database immediately after alter
      */
-    public void setArgument(Object index, Object key, String value, boolean save) {
+    public synchronized void setArgument(Object index, Object key, String value, boolean save) {
         if(!hasIndex(index)) return;
         this.changed = true;
 
@@ -304,7 +307,7 @@ public class Mini {
         if(save) this.update();
     }
 
-    public void setArgument(Object index, Object key, Object value, boolean save) {
+    public synchronized void setArgument(Object index, Object key, Object value, boolean save) {
         String formatted = "";
 
         if(value instanceof int[]) {
@@ -350,38 +353,34 @@ public class Mini {
     /**
      * Update pushes the new indices into the file, while removing the old index attributes
      */
-    public void update() {
+    public synchronized void update() {
         if(!this.changed)
             return;
 
+        // Раньше каждая правка удаляла строку, перечитывала файл и дописывала
+        // новую: N изменений давали N полных перезаписей, а FileWriter мог
+        // оставить обрезанный файл. Теперь формируем полный образ в памяти
+        // и один раз атомарно заменяем файл.
+        LinkedHashMap<String, Arguments> merged =
+                new LinkedHashMap<String, Arguments>(this.Indexes);
+
+        for(Map.Entry<String, Arguments> entry : this.pushedIndexes.entrySet()) {
+            Arguments current = merged.get(entry.getKey());
+            if(current == null || !current.toString().equals(entry.getValue().toString()))
+                merged.put(entry.getKey(), entry.getValue());
+        }
+
         LinkedList<String> lines = new LinkedList<String>();
+        for(Arguments entry : merged.values())
+            lines.add(entry.toString());
 
-        for(String key: this.pushedIndexes.keySet()) {
-            if(this.Indexes.containsKey(key)) {
-                if(!this.Indexes.get(key).toString().equals(this.pushedIndexes.get(key).toString())) {
-                    this.Database.remove(this.Indexes.get(key).toString());
-                }
-            }
-        }
+        if(!this.Database.atomicWrite(lines))
+            Common.warn("[iCo] Не удалось сохранить MiNiDB " + this.database
+                    + "; изменения остаются только в памяти.");
 
-        this.read(false);
-
-        for(String key: this.pushedIndexes.keySet()) {
-            if(this.Indexes.containsKey(key)) {
-                if(!this.Indexes.get(key).toString().equals(this.pushedIndexes.get(key).toString())) {
-                    this.Indexes.put(key, this.pushedIndexes.get(key));
-                    this.Database.append(this.Indexes.get(key).toString());
-                }
-            } else {
-                this.Database.append(this.pushedIndexes.get(key).toString());
-            }
-        }
-
+        this.Indexes = merged;
         this.pushedIndexes.clear();
-        // changed не сбрасывался: каждая следующая запись заново перечитывала
-        // весь файл дважды даже при пустом списке изменений.
         this.changed = false;
-        this.read();
     }
 
     private String parseIndice(Object key) {

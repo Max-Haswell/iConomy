@@ -1,0 +1,19 @@
+iConomy 7.x — NOTICE
+====================
+
+Сторонние компоненты, упакованные в JAR или используемые при сборке:
+
+* Apache Commons DbUtils 1.7 — Apache License 2.0.
+  Ранее поставлялся как вендорный пакет com.iCo.util.org.apache.commons.dbutils,
+  в v7.15 заменён обычной Maven-зависимостью org.apache.commons.dbutils.
+* NBT-библиотека (Graham Edgecombe / повторно портирована в проект) — BSD-подобная лицензия,
+  заголовки сохранены в src/com/iCo/util/nbt/.
+* MiNiDB / FileManager (Nijiko Yonskai, 2011) — BSD 2-Clause, заголовки сохранены в исходниках.
+* HikariCP 3.4.5 — Apache License 2.0.
+* H2 1.4.181, SQLite JDBC 3.36.0.3, MySQL Connector/J 8.0.33, PostgreSQL JDBC 42.5.4 —
+  лицензии соответствующих проектов; драйверы упакованы в JAR для HaswellCore.
+* JUnit 4.13.2 — Eclipse Public License 1.0, только для тестов (scope test).
+* Bukkit API 1.7.9-R0.2 — provided, в JAR не упаковывается.
+
+Логотипы, товарные знаки и имена проектов HaswellCore / LWC / PermissionsEx / Vault
+принадлежат их владельцам и используются только для описания совместимости.

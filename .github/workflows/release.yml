@@ -1,8 +1,10 @@
 name: Auto release
 
 # ПРАВИЛО (зафиксировано в RELEASING.md):
-#   базовая версия v7.1; каждый push с изменениями = новый релиз,
+#   базовая версия v7.1; КАЖДЫЙ push с изменениями = новый релиз,
 #   минорная часть увеличивается на 1 (7.1 -> 7.2 -> ... -> 7.10 -> ...).
+#   Исключений нет: аварийный флаг пропуска и условный if удалены. Если номер занят
+#   (релиз или тег уже есть), берётся следующий свободный номер.
 #   Номер берётся из git-тегов v7.N, а не из файла в репозитории,
 #   чтобы автоматический коммит версии не порождал бесконечный цикл релизов.
 #   В релиз публикуется ТОЛЬКО JAR: архив исходников и SHA256SUMS не нужны.
@@ -27,9 +29,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # HaswellCore работает на JDK 8: отдельная задача гарантирует, что портирование
+  # на JDK 17 не сломало совместимость байткода и зависимостей.
+  jdk8-compat:
+    name: JDK 8 compatibility build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '8'
+          cache: maven
+
+      - name: Compile and test on JDK 8
+        run: mvn -B -ntp clean package
+
   release:
-    # Аварийный выход: добавьте [skip release] в сообщение ПОСЛЕДНЕГО коммита.
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.head_commit != null && !contains(github.event.head_commit.message, '[skip release]')) }}
+    name: Publish release
+    needs: jdk8-compat
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -41,11 +66,11 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Set up JDK 8
+      - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '8'
+          java-version: '17'
           cache: maven
 
       - name: Compute next version
@@ -60,15 +85,22 @@ jobs:
             V="$(bash .github/scripts/next-version.sh)"
           fi
           [[ "${V}" =~ ^7\.[0-9]+$ ]] || { echo "::error::Некорректная версия: ${V}"; exit 1; }
+
+          # Релиз должен быть всегда: занятый тег/релиз не блокирует сборку,
+          # а просто сдвигает номер вперёд до первого свободного.
+          for attempt in $(seq 1 100); do
+            TAG="v${V}"
+            if ! gh release view "${TAG}" >/dev/null 2>&1 \
+               && ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              break
+            fi
+            MINOR="${V#7.}"
+            MINOR=$((MINOR + 1))
+            V="7.${MINOR}"
+          done
+          [[ "${V}" =~ ^7\.[0-9]+$ ]] || { echo "::error::Не удалось подобрать свободный номер"; exit 1; }
+
           TAG="v${V}"
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            echo "::error::Релиз ${TAG} уже существует — задайте другую версию вручную"
-            exit 1
-          fi
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            echo "::error::Тег ${TAG} уже существует, но релиза нет — разберитесь вручную"
-            exit 1
-          fi
           echo "version=${V}" >> "${GITHUB_OUTPUT}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "Следующий релиз: ${TAG}"
@@ -76,14 +108,17 @@ jobs:
       - name: Compatibility check (HaswellCore / LWC / PermissionsEx)
         run: bash .github/scripts/check-compatibility.sh
 
-      - name: Build JAR
+      - name: Import utility self-test
+        run: python3 tools/import-mini.py --self-test
+
+      - name: Build JAR and run tests
         env:
           V: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           # Версия проекта и plugin.yml приводятся к номеру релиза только в CI.
           mvn -B -ntp versions:set -DnewVersion="${V}" -DgenerateBackupPoms=false
-          mvn -B -ntp clean package -DskipTests
+          mvn -B -ntp clean package
 
       - name: Verify artifact
         env:
@@ -99,12 +134,15 @@ jobs:
             echo "::error::версия в plugin.yml не совпадает с ${V}"; cat /tmp/plugin.yml; exit 1;
           }
 
-          # HaswellCore не подтягивает библиотеки: драйверы должны быть внутри JAR.
+          # HaswellCore не подтягивает библиотеки: драйверы и новые зависимости
+          # должны быть внутри JAR.
           for entry in \
               "org/h2/Driver.class" \
               "org/sqlite/JDBC.class" \
               "com/mysql/cj/jdbc/Driver.class" \
               "org/postgresql/Driver.class" \
+              "org/apache/commons/dbutils/DbUtils.class" \
+              "com/zaxxer/hikari/HikariDataSource.class" \
               "com/iCo/util/nbt/IntArrayTag.class"; do
             grep -q "${entry}" /tmp/jar.list || {
               echo "::error::в JAR отсутствует ${entry}"; exit 1;
@@ -113,7 +151,7 @@ jobs:
           if grep -q 'com/iCo/util/wget.class' /tmp/jar.list; then
             echo "::error::в JAR остался сетевой загрузчик wget"; exit 1
           fi
-          echo "Драйверы JDBC и NBT 1.7.10 внутри JAR: OK" >> "${GITHUB_STEP_SUMMARY}"
+          echo "Драйверы JDBC, DbUtils, HikariCP и NBT 1.7.10 внутри JAR: OK" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: NBT round-trip (Forge player data)
         run: |

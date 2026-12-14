@@ -5,9 +5,11 @@ import com.iCo.IO.exceptions.MissingDriver;
 import com.iCo.iConomy;
 import com.iCo.util.Common;
 import com.iCo.IO.mini.Mini;
-import com.iCo.util.org.apache.commons.dbutils.DbUtils;
-import com.iCo.util.org.apache.commons.dbutils.QueryRunner;
-import com.iCo.util.org.apache.commons.dbutils.ResultSetHandler;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import org.apache.commons.dbutils.DbUtils;
+import org.apache.commons.dbutils.QueryRunner;
+import org.apache.commons.dbutils.ResultSetHandler;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -25,6 +27,8 @@ public class Database {
     private String driver;
     private String url;
     private String username, password;
+    /** Пул соединений для SQL-бэкендов; плоские хранилища работают напрямую с файлами. */
+    private HikariDataSource pool;
 
     public Database(String type, String url, String username, String password) throws MissingDriver {
         this.type = type;
@@ -47,6 +51,20 @@ public class Database {
             throw new MissingDriver("JDBC-драйвер для " + type
                     + " не найден. Драйверы H2/SQLite/MySQL/PostgreSQL упакованы в JAR iConomy;"
                     + " проверьте целостность файла плагина.");
+
+        HikariConfig config = new HikariConfig();
+        config.setPoolName("iConomy-" + type);
+        config.setJdbcUrl(this.url);
+        config.setUsername(this.username);
+        config.setPassword(this.password);
+        config.setDriverClassName(driver);
+        config.setMaximumPoolSize(4);
+        config.setMinimumIdle(0);
+        config.setConnectionTimeout(10000L);
+        // Не подключаемся к БД в конструкторе: старое поведение было ленивым,
+        // а временная недоступность MySQL не должна ронять загрузку плагина.
+        config.setInitializationFailTimeout(-1L);
+        this.pool = new HikariDataSource(config);
     }
 
     /**
@@ -80,7 +98,21 @@ public class Database {
     }
 
     public Connection getConnection() throws SQLException {
-        return (username.isEmpty() && password.isEmpty()) ? DriverManager.getConnection(url) : DriverManager.getConnection(url, username, password);
+        if(pool != null)
+            return pool.getConnection();
+
+        return (username.isEmpty() && password.isEmpty())
+                ? DriverManager.getConnection(url)
+                : DriverManager.getConnection(url, username, password);
+    }
+
+    /** Закрывает пул при выключении плагина; повторный вызов безопасен. */
+    public void close() {
+        if(pool == null)
+            return;
+
+        pool.close();
+        pool = null;
     }
     
     ResultSetHandler<Boolean> returnBoolean = new ResultSetHandler<Boolean>() {
@@ -112,6 +144,39 @@ public class Database {
         }
 
         return exists;
+    }
+
+    /** Проверка наличия колонки нужна для миграции схемы (uuid). */
+    public boolean columnExists(String table, String column) {
+        if(!isSQL())
+            return true;
+        if(!com.iCo.system.Queried.safeTableName(table).equals(table))
+            return false;
+        if(!column.matches("[A-Za-z_][A-Za-z0-9_]*"))
+            return false;
+
+        try {
+            Connection conn = getConnection();
+            try {
+                // Запрос не должен возвращать строки: важен только успешный
+                // разбор SQL с указанной колонкой. returnBoolean здесь не
+                // подходит — он всегда вернёт false для WHERE 1=0.
+                ResultSetHandler<Boolean> present = new ResultSetHandler<Boolean>() {
+                    public Boolean handle(ResultSet rs) {
+                        return Boolean.TRUE;
+                    }
+                };
+                new QueryRunner().query(conn,
+                        "SELECT " + column + " FROM " + table + " WHERE 1=0", present);
+                return true;
+            } catch (SQLException ex) {
+                return false;
+            } finally {
+                try { DbUtils.close(conn); } catch (SQLException ignored) { }
+            }
+        } catch (SQLException ex) {
+            return false;
+        }
     }
 
     public Type getType() {

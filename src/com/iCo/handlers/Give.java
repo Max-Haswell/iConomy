@@ -20,11 +20,12 @@ public class Give extends Handler {
     private Accounts Accounts = new Accounts();
 
     public Give(iConomy plugin) {
-        super(plugin, plugin.Template);
+        super(plugin);
     }
 
     @Override
     public boolean perform(CommandSender sender, LinkedHashMap<String, Argument> arguments) throws InvalidUsage {
+        Template template = newTemplate();
         if(!hasPermissions(sender, "give"))
             throw new InvalidUsage("You do not have permission to do that.");
 

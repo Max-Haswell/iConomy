@@ -20,17 +20,20 @@ import com.iCo.IO.Database;
 import com.iCo.IO.exceptions.MissingDriver;
 import com.iCo.listeners.players;
 import com.iCo.system.Account;
+import com.iCo.system.AccountStorage;
 import com.iCo.system.Accounts;
 import com.iCo.system.Holdings;
 import com.iCo.system.Interest;
 import com.iCo.system.Queried;
+import com.iCo.system.QueriedStorage;
 import com.iCo.util.Common;
 import com.iCo.util.Messaging;
 import com.iCo.util.Template;
 import com.iCo.util.Thrun;
-import com.iCo.util.org.apache.commons.dbutils.DbUtils;
-import com.iCo.util.org.apache.commons.dbutils.QueryRunner;
-import com.iCo.util.org.apache.commons.dbutils.ResultSetHandler;
+import com.iCo.util.VaultBridge;
+import org.apache.commons.dbutils.DbUtils;
+import org.apache.commons.dbutils.QueryRunner;
+import org.apache.commons.dbutils.ResultSetHandler;
 
 import org.bukkit.Server;
 import org.bukkit.command.Command;
@@ -38,6 +41,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.PluginManager;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -65,6 +69,8 @@ public class iConomy extends JavaPlugin {
     public PluginDescriptionFile info;
     public PluginManager manager;
 
+    /** Текущий экземпляр плагина для сервисов, планировщика и публичного API. */
+    public static iConomy plugin;
     private static Accounts Accounts = new Accounts();
     public Parser Commands = new Parser();
 
@@ -72,11 +78,23 @@ public class iConomy extends JavaPlugin {
     public static File directory;
     public static Database Database;
     public static Server Server;
-    public static Template Template;
     /** Начисление процентов идёт через планировщик Bukkit в главном потоке. */
     public static BukkitTask InterestTask;
     /** Логгер плагина: сообщения попадают в server.log ядра, а не в stdout. */
     public static Logger log;
+
+    public static iConomy getPlugin() {
+        return plugin;
+    }
+
+    public static Accounts getAccounts() {
+        return Accounts;
+    }
+
+    /** Каждое сообщение получает собственный контекст шаблона. */
+    public static Template newTemplate() {
+        return new Template(directory.getPath(), "Template.yml");
+    }
 
     public void onEnable() {
         final long startTime = System.nanoTime();
@@ -84,8 +102,16 @@ public class iConomy extends JavaPlugin {
         // Логгер нужен до любой работы с конфигурацией и БД.
         log = getLogger();
 
+        // /reload: восстанавливаем ВСЁ, что раньше обнулялось в onDisable.
+        plugin = this;
+        Accounts = new Accounts();
+        Commands = new Parser();
+        TerminalSupport = true;
+        Queried.reset();
+
         try {
             Server = getServer();
+            manager = getServer().getPluginManager();
             info = getDescription();
 
             directory = getDataFolder();
@@ -94,7 +120,12 @@ public class iConomy extends JavaPlugin {
 
             Common.extract("Config.yml", "Template.yml");
             Constants.load(new File(directory, "Config.yml"));
-            Template = new Template(directory.getPath(), "Template.yml");
+            // Обёртки com.iCo6.* делегируют в эти же узлы, поэтому LWC видит
+            // актуальные названия валюты без отдельной инициализации.
+            // /reload: сбрасываем кэш разобранного YAML, чтобы правки шаблонов
+            // администратором подхватились без перезапуска ядра.
+            Template.clearCache();
+            Template startupTemplate = new Template(directory.getPath(), "Template.yml");
 
             // Upgrade Template to 6.0.9b
             LinkedHashMap<String, String> nodes = new LinkedHashMap<String, String>();
@@ -102,7 +133,7 @@ public class iConomy extends JavaPlugin {
             nodes.put("top.item", "<gray>+i. <green>+name <gray>- <white>+amount");
 
             try {
-                Template.update(nodes);
+                startupTemplate.update(nodes);
             } catch (IOException ex) {
                 Common.warn("Не удалось обновить Template.yml: " + ex.getMessage());
             }
@@ -143,7 +174,7 @@ public class iConomy extends JavaPlugin {
             Commands.setPermission("give", "iConomy.accounts.give");
             Commands.setHelp("give", new String[] { " [name] [amount]", "Give money." });
 
-            Commands.add("/money -t|take +name +amount:empty", new Take(this));
+            Commands.add("/money -take +name +amount:empty", new Take(this));
             Commands.setPermission("take", "iConomy.accounts.take");
             Commands.setHelp("take", new String[] { " [name] [amount]", "Take money." });
 
@@ -174,7 +205,8 @@ public class iConomy extends JavaPlugin {
                 );
 
                 if(Database.isSQL()) {
-                    if(!Database.tableExists(Constants.Nodes.DatabaseTable.toString())) {
+                    String table = Queried.safeTableName(Constants.Nodes.DatabaseTable.toString());
+                    if(!Database.tableExists(table)) {
                         String SQL = Common.resourceToString("SQL/Core/Create-Table-" + Database.getType().toString().toLowerCase(Locale.US) + ".sql");
 
                         // Неизвестный тип БД в Config.yml раньше давал
@@ -183,18 +215,38 @@ public class iConomy extends JavaPlugin {
                             Common.warn("[iCo] Нет SQL-сценария для типа БД " + Database.getType()
                                     + ": таблица не создана, проверьте System.Database.Type.");
                         } else {
-                            SQL = String.format(SQL, Constants.Nodes.DatabaseTable.getValue());
+                            SQL = String.format(SQL, table);
 
                             try {
-                                QueryRunner run = new QueryRunner();
-                                Connection c = iConomy.Database.getConnection();
+                                QueryRunner schemaRun = new QueryRunner();
+                                Connection schemaConn = iConomy.Database.getConnection();
 
                                 try{
-                                    run.update(c, SQL);
+                                    schemaRun.update(schemaConn, SQL);
                                 } catch (SQLException ex) {
                                     Common.warn("[iCo] Ошибка создания таблицы: " + ex);
                                 } finally {
-                                    DbUtils.close(c);
+                                    DbUtils.close(schemaConn);
+                                }
+                            } catch (SQLException ex) {
+                                Common.warn("[iCo] Ошибка подключения к БД: " + ex);
+                            }
+                        }
+                    }
+
+                    // Миграция существующих SQL-баз: колонка uuid появилась в v7.15.
+                    if(!Database.columnExists(table, "uuid")) {
+                        String migration = Common.resourceToString("SQL/Core/Migrate-Add-UUID.sql");
+                        if(migration != null) {
+                            try {
+                                QueryRunner migrationRun = new QueryRunner();
+                                Connection migrationConn = iConomy.Database.getConnection();
+                                try {
+                                    migrationRun.update(migrationConn, String.format(migration, table));
+                                } catch (SQLException ex) {
+                                    Common.warn("[iCo] Ошибка миграции uuid: " + ex);
+                                } finally {
+                                    DbUtils.close(migrationConn);
                                 }
                             } catch (SQLException ex) {
                                 Common.warn("[iCo] Ошибка подключения к БД: " + ex);
@@ -204,7 +256,7 @@ public class iConomy extends JavaPlugin {
 
                     // Логирование транзакций на SQL-бэкендах раньше молча
                     // отключалось: таблицы для записей просто не существовало.
-                    String txTable = Constants.Nodes.DatabaseTable.toString() + "_transactions";
+                    String txTable = table + "_transactions";
                     if(!Database.tableExists(txTable)) {
                         String txSQL = Common.resourceToString("SQL/Core/Create-Table-transactions.sql");
 
@@ -213,14 +265,14 @@ public class iConomy extends JavaPlugin {
                         } else {
                             txSQL = String.format(txSQL, txTable);
                             try {
-                                QueryRunner run = new QueryRunner();
-                                Connection c = iConomy.Database.getConnection();
+                                QueryRunner txRun = new QueryRunner();
+                                Connection txConn = iConomy.Database.getConnection();
                                 try {
-                                    run.update(c, txSQL);
+                                    txRun.update(txConn, txSQL);
                                 } catch (SQLException ex) {
                                     Common.warn("[iCo] Ошибка создания таблицы транзакций: " + ex);
                                 } finally {
-                                    DbUtils.close(c);
+                                    DbUtils.close(txConn);
                                 }
                             } catch (SQLException ex) {
                                 Common.warn("[iCo] Ошибка подключения к БД: " + ex);
@@ -240,6 +292,13 @@ public class iConomy extends JavaPlugin {
             }
 
             getServer().getPluginManager().registerEvents(new players(), this);
+
+            // Публичное API для других плагинов и мост Vault Economy.
+            getServer().getServicesManager().register(
+                    com.iCo.system.Accounts.class, Accounts, this, ServicePriority.Normal);
+            getServer().getServicesManager().register(
+                    AccountStorage.class, new QueriedStorage(), this, ServicePriority.Normal);
+            VaultBridge.register(this);
         } catch (RuntimeException ex) {
             Common.error("Не удалось включить iConomy", ex);
             getServer().getPluginManager().disablePlugin(this);
@@ -280,15 +339,15 @@ public class iConomy extends JavaPlugin {
         }
         Thrun.shutdown();
 
-        info = null;
-        Server = null;
-        manager = null;
-        Accounts = null;
-        Commands = null;
-        Database = null;
-        Template = null;
-        TerminalSupport = false;
+        if(Database != null)
+            Database.close();
+        Queried.reset();
+        Messaging.clear();
+        VaultBridge.unregister(this);
+        TerminalSupport = true;
         // log оставляем: фоновые потоки могут ещё дописать сообщение.
+        // info/Server/manager/Accounts/Commands/Database намеренно НЕ обнуляем:
+        // при /reload onEnable() переинициализирует их, а старые кэши не висят.
 
         final long duration = System.nanoTime() - startTime;
         Common.log("[" + name + "] Disabled. (" + Common.readableProfile(duration) + ")");
@@ -303,7 +362,7 @@ public class iConomy extends JavaPlugin {
         Thrun.init(new Runnable() {
             public void run() {
                 String from = Constants.Nodes.ConvertFrom.toString();
-                String table = Constants.Nodes.ConvertTable.toString();
+                String table = Queried.safeTableName(Constants.Nodes.ConvertTable.toString());
                 String username = Constants.Nodes.ConvertUsername.toString();
                 String password = Constants.Nodes.ConvertPassword.toString();
                 String url = Constants.Nodes.ConvertURL.toString();
@@ -392,23 +451,27 @@ public class iConomy extends JavaPlugin {
         }
 
         Messaging.save(sender);
-        Commands.save(split);
-        Commands.parse();
-
-        if(Commands.getHandler() != null)
-            handler = Commands.getHandler();
-
-        if(handler == null) return false;
-
         try {
-            return handler.perform(sender, Commands.getArguments());
-        } catch (InvalidUsage ex) {
-            Messaging.send(sender, ex.getMessage());
-            return false;
-        } catch (RuntimeException ex) {
-            Common.error("Необработанная ошибка команды /money", ex);
-            Messaging.send(sender, "<rose>Внутренняя ошибка iConomy. Подробности в server.log.");
-            return false;
+            Commands.save(split);
+            Commands.parse();
+
+            if(Commands.getHandler() != null)
+                handler = Commands.getHandler();
+
+            if(handler == null) return false;
+
+            try {
+                return handler.perform(sender, Commands.getArguments());
+            } catch (InvalidUsage ex) {
+                Messaging.send(sender, ex.getMessage());
+                return false;
+            } catch (RuntimeException ex) {
+                Common.error("Необработанная ошибка команды /money", ex);
+                Messaging.send(sender, "<rose>Внутренняя ошибка iConomy. Подробности в server.log.");
+                return false;
+            }
+        } finally {
+            Messaging.clear();
         }
     }
 

@@ -30,6 +30,7 @@ public class Constants {
 
         Interest("System.Interest.Enabled", false),
         InterestOnline("System.Interest.Online", false),
+        InterestAnnounce("System.Interest.Announce.Enabled", false),
         InterestTime("System.Interest.Interval.Seconds", 60),
         InterestPercentage("System.Interest.Amount.Percent", 0.0),
         InterestCutoff("System.Interest.Amount.Cutoff", 0.0),
@@ -41,8 +42,8 @@ public class Constants {
         DatabaseUrl("System.Database.URL", "mysql:\\\\localhost:3306\\iCo"),
         DatabaseUsername("System.Database.Username", "root"),
         DatabasePassword("System.Database.Password", ""),
-        DatabaseMajorItem("System.Database.MajorItem", 266),
-        DatabaseMinorItem("System.Database.MinorItem", 265),
+        DatabaseMajorItem("System.Database.MajorItem", "GOLD_INGOT"),
+        DatabaseMinorItem("System.Database.MinorItem", "IRON_INGOT"),
 
         Convert("System.Database.Conversion.Enabled", false),
         ConvertFrom("System.Database.Conversion.Type", "H2DB"),

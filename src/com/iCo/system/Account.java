@@ -7,6 +7,8 @@ import com.iCo.util.Template;
 
 import org.bukkit.entity.Player;
 
+import java.util.UUID;
+
 public class Account {
     public String name;
 
@@ -31,9 +33,8 @@ public class Account {
         if(player == null)
             return;
 
-        String tag = iConomy.Template.color(Template.Node.TAG_MONEY);
-
-        Template template = iConomy.Template;
+        Template template = iConomy.newTemplate();
+        String tag = template.color(Template.Node.TAG_MONEY);
         template.set(Template.Node.PERSONAL_BALANCE);
         template.add("balance", getHoldings().getBalance());
 
@@ -48,6 +49,19 @@ public class Account {
         return Queried.getStatus(this.name);
     }
 
+    /** UUID игрока для современных API; null, если ядро не может его вернуть. */
+    public UUID getUniqueId() {
+        if(iConomy.Server == null)
+            return null;
+
+        try {
+            org.bukkit.OfflinePlayer offline = iConomy.Server.getOfflinePlayer(name);
+            return offline == null ? null : offline.getUniqueId();
+        } catch (Throwable ex) {
+            return null;
+        }
+    }
+
     public void setStatus(int status) {
         Queried.setStatus(this.name, status);
     }
@@ -58,9 +72,8 @@ public class Account {
 
     @Override
     public String toString() {
-        String tag = iConomy.Template.raw(Template.Node.TAG_MONEY);
-
-        Template template = iConomy.Template;
+        Template template = iConomy.newTemplate();
+        String tag = template.raw(Template.Node.TAG_MONEY);
         template.set(Template.Node.PLAYER_BALANCE);
         template.add("name", name);
         template.add("balance", getHoldings().getBalance());

@@ -30,9 +30,8 @@ public class Holdings {
 
     public void showBalance(CommandSender to) {
         if(to != null) {
-            String tag = iConomy.Template.raw(Template.Node.TAG_MONEY);
-
-            Template template = iConomy.Template;
+            Template template = iConomy.newTemplate();
+            String tag = template.raw(Template.Node.TAG_MONEY);
             template.set(Template.Node.PLAYER_BALANCE);
             template.add("name", name);
             template.add("balance", toString());
@@ -42,12 +41,11 @@ public class Holdings {
         }
 
         Player player = iConomy.Server.getPlayer(name);
-        String tag = iConomy.Template.color(Template.Node.TAG_MONEY);
+        Template template = iConomy.newTemplate();
+        String tag = template.color(Template.Node.TAG_MONEY);
 
         if(player == null)
             return;
-
-        Template template = iConomy.Template;
         template.set(Template.Node.PERSONAL_BALANCE);
         template.add("balance", toString());
         Messaging.send(player, tag + template.parse());

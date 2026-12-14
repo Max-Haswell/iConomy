@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS `%1s` (
   `username` varchar(32) NOT NULL,
   `balance` double(64,2) NOT NULL,
   `status` int(2) NOT NULL DEFAULT '0',
+  `uuid` varchar(36) DEFAULT NULL,
   UNIQUE KEY `username` (`username`),
   PRIMARY KEY `id` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;

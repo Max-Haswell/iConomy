@@ -10,6 +10,7 @@ import com.iCo.util.nbt.ListTag;
 import com.iCo.util.nbt.NBTInputStream;
 import com.iCo.util.nbt.NBTOutputStream;
 import com.iCo.util.nbt.ShortTag;
+import com.iCo.util.nbt.StringTag;
 import com.iCo.util.nbt.Tag;
 
 import java.io.File;
@@ -19,6 +20,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.bukkit.Material;
@@ -156,13 +158,61 @@ public class InventoryDB {
         }
     }
 
+    /**
+     * Материал валюты из Config.yml. Поддерживаются имена 1.13+
+     * ({@code GOLD_INGOT}, {@code minecraft:gold_ingot}) и числовые ID старых
+     * конфигов (266/265). {@code getMaterial(int)} и {@code getId()} нужны
+     * только для чтения legacy-NBT 1.7.10.
+     */
+    private static Material currencyMaterial(Constants.Nodes node, String fallback) {
+        Object value = node.getValue();
+        if(value instanceof Number) {
+            Material legacy = legacyMaterial(((Number) value).intValue());
+            if(legacy != null)
+                return legacy;
+        } else {
+            String name = String.valueOf(value).trim();
+            if(name.toLowerCase(Locale.US).startsWith("minecraft:"))
+                name = name.substring("minecraft:".length());
+            try {
+                Material found = Material.matchMaterial(name);
+                if(found != null)
+                    return found;
+            } catch (Throwable ignored) { }
+            try {
+                Material legacy = legacyMaterial(Integer.parseInt(name));
+                if(legacy != null)
+                    return legacy;
+            } catch (NumberFormatException ignored) { }
+        }
+        return Material.matchMaterial(fallback);
+    }
+
+    private static Material legacyMaterial(int id) {
+        try {
+            return Material.getMaterial(id);
+        } catch (Throwable ex) {
+            // На ядрах 1.13+ числовой API удалён; строковые имена уже
+            // обработаны выше, поэтому это только фолбэк для старых файлов.
+            return null;
+        }
+    }
+
+    private static boolean modernItemIds() {
+        try {
+            return Material.matchMaterial("minecraft:gold_ingot") != null;
+        } catch (Throwable ex) {
+            return false;
+        }
+    }
+
     private double nbtBalance(CompoundTag root) {
         Tag inventory = root.getValue().get("Inventory");
         if (!(inventory instanceof ListTag))
             return Constants.Nodes.Balance.getDouble();
 
-        int major = Constants.Nodes.DatabaseMajorItem.getInteger();
-        int minor = Constants.Nodes.DatabaseMinorItem.getInteger();
+        Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
+        Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
         double balance = 0.0;
 
         for (Object entry : ((ListTag) inventory).getValue()) {
@@ -170,7 +220,7 @@ public class InventoryDB {
                 continue;
 
             CompoundTag item = (CompoundTag) entry;
-            int id = itemId(item);
+            Material id = itemMaterial(item);
             int count = itemCount(item);
 
             if (id == major)
@@ -183,8 +233,8 @@ public class InventoryDB {
     }
 
     private void writeBalance(File file, String name, CompoundTag root, double balance) {
-        int major = Constants.Nodes.DatabaseMajorItem.getInteger();
-        int minor = Constants.Nodes.DatabaseMinorItem.getInteger();
+        Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
+        Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
 
         ListTag inventory = null;
         Tag inventoryTag = root.getValue().get("Inventory");
@@ -200,7 +250,7 @@ public class InventoryDB {
                     continue;
 
                 CompoundTag item = (CompoundTag) entry;
-                int id = itemId(item);
+                Material id = itemMaterial(item);
 
                 // Старую валюту убираем; ВСЁ остальное (включая вложенный tag
                 // с чарами/лором/данными модов и слоты брони) оставляем как есть.
@@ -220,7 +270,8 @@ public class InventoryDB {
             if (occupied[slot])
                 continue;
 
-            int id, count;
+            Material id;
+            int count;
             if (remaining >= 1.0) {
                 id = major;
                 count = Math.min((int) remaining, maxStack(major));
@@ -229,7 +280,7 @@ public class InventoryDB {
                 count = Math.min((int) Math.round(remaining * 100.0), maxStack(minor));
             }
 
-            if (count <= 0)
+            if (count <= 0 || id == null)
                 break;
 
             items.add(currencyItem(slot, id, count));
@@ -288,22 +339,48 @@ public class InventoryDB {
         }
     }
 
-    private CompoundTag currencyItem(int slot, int id, int count) {
+    private CompoundTag currencyItem(int slot, Material material, int count) {
         Map<String, Tag> values = new HashMap<String, Tag>();
         values.put("Count", new ByteTag("Count", (byte) count));
         values.put("Slot", new ByteTag("Slot", (byte) slot));
         values.put("Damage", new ShortTag("Damage", (short) 0));
-        values.put("id", new ShortTag("id", (short) id));
+        values.put("id", itemIdTag(material));
         return new CompoundTag("", values);
     }
 
-    private int itemId(CompoundTag item) {
+    /** 1.7.10 хранит числовой id, 1.13+ — строковый namespaced id. */
+    private Tag itemIdTag(Material material) {
+        if(modernItemIds())
+            return new StringTag("id",
+                    "minecraft:" + material.name().toLowerCase(Locale.US));
+        return new ShortTag("id", (short) legacyId(material));
+    }
+
+    private static int legacyId(Material material) {
+        try {
+            return material.getId();
+        } catch (Throwable ex) {
+            return 0;
+        }
+    }
+
+    private Material itemMaterial(CompoundTag item) {
         Tag id = item.getValue().get("id");
         if (id instanceof ShortTag)
-            return ((ShortTag) id).getValue() & 0xFFFF;
+            return legacyMaterial(((ShortTag) id).getValue() & 0xFFFF);
         if (id instanceof IntTag)
-            return ((IntTag) id).getValue();
-        return -1;
+            return legacyMaterial(((IntTag) id).getValue());
+        if (id instanceof StringTag) {
+            String name = ((StringTag) id).getValue();
+            if(name.toLowerCase(Locale.US).startsWith("minecraft:"))
+                name = name.substring("minecraft:".length());
+            try {
+                return Material.matchMaterial(name);
+            } catch (Throwable ex) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private int itemCount(CompoundTag item) {
@@ -324,8 +401,7 @@ public class InventoryDB {
         return -1;
     }
 
-    private int maxStack(int id) {
-        Material material = Material.getMaterial(id);
+    private int maxStack(Material material) {
         return material == null ? 64 : material.getMaxStackSize();
     }
 
@@ -334,14 +410,14 @@ public class InventoryDB {
     // ---------------------------------------------------------------------
 
     private void setBalance(ItemStack[] contents, double balance) {
-        int major = Constants.Nodes.DatabaseMajorItem.getInteger();
-        int minor = Constants.Nodes.DatabaseMinorItem.getInteger();
+        Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
+        Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
 
         for (int i = 0; i < contents.length; ++i) {
             ItemStack item = contents[i];
 
             if (item != null)
-                if (item.getTypeId() == major || item.getTypeId() == minor)
+                if (item.getType() == major || item.getType() == minor)
                     contents[i] = null;
         }
 
@@ -369,14 +445,14 @@ public class InventoryDB {
 
     private double getBalance(ItemStack[] contents) {
         double balance = 0;
-        int major = Constants.Nodes.DatabaseMajorItem.getInteger();
-        int minor = Constants.Nodes.DatabaseMinorItem.getInteger();
+        Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
+        Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
 
         for (ItemStack item : contents)
             if (item != null)
-                if (item.getTypeId() == major)
+                if (item.getType() == major)
                     balance += item.getAmount();
-                else if (item.getTypeId() == minor)
+                else if (item.getType() == minor)
                     balance += 0.01 * item.getAmount();
 
         return balance;

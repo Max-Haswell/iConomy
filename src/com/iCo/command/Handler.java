@@ -14,11 +14,14 @@ import org.bukkit.entity.Player;
 public abstract class Handler {
 
     protected final iConomy plugin;
-    protected final Template template;
 
-    public Handler(iConomy plugin, Template template) {
+    public Handler(iConomy plugin) {
         this.plugin = plugin;
-        this.template = template;
+    }
+
+    /** Свежий контекст шаблона на каждое сообщение/команду. */
+    protected Template newTemplate() {
+        return iConomy.newTemplate();
     }
 
     public abstract boolean perform(CommandSender sender, LinkedHashMap<String, Argument> arguments) throws InvalidUsage;

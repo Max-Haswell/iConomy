@@ -1,0 +1,253 @@
+package com.iCo.util;
+
+import com.iCo.Constants;
+import com.iCo.iConomy;
+import com.iCo.system.Account;
+import com.iCo.system.Accounts;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.bukkit.OfflinePlayer;
+import org.bukkit.plugin.ServicePriority;
+
+/**
+ * Мост к Vault {@code net.milkbowl.vault.economy.Economy}.
+ *
+ * <p>Мост реализован через динамический Proxy и reflection: VaultAPI не
+ * добавляется в обязательные зависимости, поэтому плагин одинаково
+ * загружается на HaswellCore без Vault и на Spigot/Paper с Vault. Если
+ * Vault отсутствует, {@link #register(iConomy)} просто ничего не делает.
+ *
+ * <p>Все вызовы работают через {@link Accounts} и {@link Account}; отдельной
+ * копии баланса или обходного пути записи в базу нет. Отрицательные суммы и
+ * счета с некорректными именами отклоняются, как и в командах /money.
+ */
+public final class VaultBridge {
+    private static final String ECONOMY = "net.milkbowl.vault.economy.Economy";
+    private static final String RESPONSE = "net.milkbowl.vault.economy.EconomyResponse";
+
+    private static Object provider;
+
+    private VaultBridge() { }
+
+    public static void register(iConomy plugin) {
+        unregister(plugin);
+        Class<?> economyClass = optionalClass(ECONOMY);
+        Class<?> responseClass = optionalClass(RESPONSE);
+        if(economyClass == null || responseClass == null || plugin == null)
+            return;
+
+        try {
+            final iConomy target = plugin;
+            InvocationHandler handler = new InvocationHandler() {
+                public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                    return handle(target, method, args, responseClass);
+                }
+            };
+            provider = Proxy.newProxyInstance(economyClass.getClassLoader(),
+                    new Class<?>[] { economyClass }, handler);
+            // Raw Class: тип Economy неизвестен на этапе компиляции,
+            // а register(Class<T>, T, ...) с Class<?> не выводится javac.
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            Class rawEconomy = economyClass;
+            plugin.getServer().getServicesManager().register(
+                    rawEconomy, provider, plugin, ServicePriority.Normal);
+            Common.log("[iConomy] Vault Economy зарегистрирован.");
+        } catch (Throwable ex) {
+            provider = null;
+            Common.warn("[iConomy] Не удалось зарегистрировать Vault Economy: " + ex);
+        }
+    }
+
+    public static void unregister(iConomy plugin) {
+        if(provider != null && plugin != null) {
+            try {
+                plugin.getServer().getServicesManager().unregister(provider);
+            } catch (Throwable ex) {
+                Common.warn("[iConomy] Не удалось снять регистрацию Vault: " + ex);
+            }
+        }
+        provider = null;
+    }
+
+    private static Class<?> optionalClass(String name) {
+        try {
+            return Class.forName(name);
+        } catch (ClassNotFoundException ex) {
+            return null;
+        } catch (LinkageError ex) {
+            return null;
+        }
+    }
+
+    private static Object handle(iConomy plugin, Method method, Object[] args, Class<?> responseClass)
+            throws Exception {
+        String name = method.getName();
+
+        if(name.equals("isEnabled"))
+            return Boolean.TRUE;
+        if(name.equals("getName"))
+            return "iConomy";
+        if(name.equals("hasBankSupport"))
+            return Boolean.FALSE;
+        if(name.equals("currencyNamePlural"))
+            return currency(Constants.Nodes.Major, 1, "Dollars");
+        if(name.equals("currencyNameSingular"))
+            return currency(Constants.Nodes.Minor, 0, "Dollar");
+        if(name.equals("fractionalDigits"))
+            return Integer.valueOf(-1);
+        if(name.equals("format"))
+            return plugin.format(doubleArg(args, 0));
+        if(name.equals("hasAccount") || name.equals("has") || name.equals("getBalance"))
+            return accountAmount(name, args);
+        if(name.equals("withdrawPlayer") || name.equals("depositPlayer"))
+            return depositOrWithdraw(name, args, responseClass);
+        if(name.equals("getBanks") || name.equals("createBank") || name.equals("deleteBank")
+                || name.equals("bankBalance") || name.equals("bankHas") || name.equals("bankWithdraw")
+                || name.equals("bankDeposit") || name.equals("isBankOwner") || name.equals("isBankMember"))
+            return unsupportedBank(name, responseClass);
+        if(name.equals("createPlayerAccount"))
+            return createAccount(args);
+        if(name.equals("hashCode"))
+            return Integer.valueOf(System.identityHashCode(provider));
+        if(name.equals("equals"))
+            return Boolean.valueOf(args != null && args.length == 1 && args[0] == provider);
+        if(name.equals("toString"))
+            return "iConomy Vault Economy bridge";
+
+        return defaultValue(method.getReturnType());
+    }
+
+    private static String currency(Constants.Nodes node, int index, String fallback) {
+        List<String> values = node.getStringList();
+        if(values.isEmpty())
+            return fallback;
+        return index < values.size() ? values.get(index) : values.get(0);
+    }
+
+    private static double doubleArg(Object[] args, int index) {
+        if(args == null || index >= args.length || !(args[index] instanceof Number))
+            return 0.0;
+        return ((Number) args[index]).doubleValue();
+    }
+
+    /** Сумма может быть 2-м или 3-м аргументом (перегрузки с worldName). */
+    private static double amountArg(Object[] args) {
+        if(args != null)
+            for(int i = args.length - 1; i >= 0; i--)
+                if(args[i] instanceof Number)
+                    return ((Number) args[i]).doubleValue();
+        return 0.0;
+    }
+
+    private static String accountName(Object[] args) {
+        if(args == null || args.length == 0 || args[0] == null)
+            return null;
+        if(args[0] instanceof OfflinePlayer)
+            return ((OfflinePlayer) args[0]).getName();
+        return String.valueOf(args[0]);
+    }
+
+    private static Object accountAmount(String name, Object[] args) {
+        String account = accountName(args);
+        if(account == null)
+            return name.equals("hasAccount") ? Boolean.FALSE : Double.valueOf(0.0);
+
+        Accounts accounts = iConomy.getAccounts();
+        if(name.equals("getBalance")) {
+            if(!accounts.exists(account))
+                return Double.valueOf(0.0);
+            return Double.valueOf(accounts.get(account).getHoldings().getBalance().doubleValue());
+        }
+
+        boolean exists = accounts.exists(account);
+        if(name.equals("has") && args != null && args.length > 1) {
+            double amount = amountArg(args);
+            return Boolean.valueOf(exists
+                    && accounts.get(account).getHoldings().hasEnough(amount));
+        }
+        return Boolean.valueOf(exists);
+    }
+
+    private static Object createAccount(Object[] args) {
+        String account = accountName(args);
+        if(account == null)
+            return Boolean.FALSE;
+        return Boolean.valueOf(iConomy.getAccounts().create(account));
+    }
+
+    private static Object depositOrWithdraw(String name, Object[] args, Class<?> responseClass)
+            throws Exception {
+        String account = accountName(args);
+        double amount = Math.abs(amountArg(args));
+
+        if(account == null || !validAmount(amount))
+            return response(responseClass, 0.0, 0.0, 1,
+                    "iConomy: некорректное имя счёта или сумма");
+
+        Accounts accounts = iConomy.getAccounts();
+        if(!accounts.exists(account))
+            accounts.create(account);
+
+        Account holder = accounts.get(account);
+        double balance = holder.getHoldings().getBalance().doubleValue();
+        if(name.equals("withdrawPlayer") && !holder.getHoldings().hasEnough(amount))
+            return response(responseClass, 0.0, balance, 1, "iConomy: недостаточно средств");
+
+        double updated = name.equals("withdrawPlayer") ? balance - amount : balance + amount;
+        holder.getHoldings().setBalance(updated);
+        return response(responseClass, amount, updated, 0, null);
+    }
+
+    private static boolean validAmount(double amount) {
+        return !Double.isNaN(amount) && !Double.isInfinite(amount) && amount >= 0.0;
+    }
+
+    private static Object unsupportedBank(String name, Class<?> responseClass) throws Exception {
+        if(name.equals("getBanks"))
+            return new ArrayList<String>();
+        if(name.equals("bankBalance") || name.equals("bankHas")
+                || name.equals("isBankOwner") || name.equals("isBankMember")
+                || name.equals("bankWithdraw") || name.equals("bankDeposit")
+                || name.equals("createBank") || name.equals("deleteBank"))
+            return response(responseClass, 0.0, 0.0, 2,
+                    "iConomy не поддерживает банковские счета Vault");
+        return null;
+    }
+
+    private static Object response(Class<?> responseClass, double amount, double balance,
+                                   int type, String message) throws Exception {
+        Class<?> responseType = Class.forName(RESPONSE + "$ResponseType");
+        Object[] constants = responseType.getEnumConstants();
+        int index = type == 0 ? 0 : (type == 1 ? 1 : 2);
+        return responseClass.getConstructor(Double.TYPE, Double.TYPE, responseType, String.class)
+                .newInstance(Double.valueOf(amount), Double.valueOf(balance),
+                        constants[Math.min(index, constants.length - 1)], message);
+    }
+
+    private static Object defaultValue(Class<?> type) {
+        if(!type.isPrimitive())
+            return null;
+        if(type == Boolean.TYPE)
+            return Boolean.FALSE;
+        if(type == Integer.TYPE)
+            return Integer.valueOf(0);
+        if(type == Long.TYPE)
+            return Long.valueOf(0L);
+        if(type == Double.TYPE)
+            return Double.valueOf(0.0);
+        if(type == Float.TYPE)
+            return Float.valueOf(0.0f);
+        if(type == Short.TYPE)
+            return Short.valueOf((short) 0);
+        if(type == Byte.TYPE)
+            return Byte.valueOf((byte) 0);
+        if(type == Character.TYPE)
+            return Character.valueOf('\0');
+        return null;
+    }
+}

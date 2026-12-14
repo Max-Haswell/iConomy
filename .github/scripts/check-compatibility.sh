@@ -269,19 +269,45 @@ else
     ok "все сообщения идут через логгер плагина"
 fi
 
-log "-- Известные разрывы (не блокируют релиз) --"
+log "-- Интеграции, закрытые в v7.15 --"
 if grep -Fq 'setPermission("money", "iConomy.holdings")' src/com/iCo/iConomy.java \
    && grep -Fq 'iConomy.holdings:' src/resources/plugin.yml; then
     ok "узлы прав совпадают с plugin.yml (iConomy.*) — PermissionsEx может выдать права"
 else
     fail "узлы прав рассинхронизированы: код и plugin.yml используют разные префиксы"
 fi
-if ! grep -Rqs 'net.milkbowl.vault' src/com/iCo --include='*.java'; then
-    warn "iConomy не регистрирует Vault Economy: LWC сможет использовать экономику только через адаптер iConomy"
-fi
-if ! grep -Rqs 'package com.iCo6' src/com/iCo --include='*.java'; then
-    warn "LWC определяет наш main-класс com.iCo.iConomy как «iConomy 6» и грузит адаптер com.iCo6.*; такого пакета нет — LWC останется с NoCurrency"
-fi
+expect_local "мост Vault Economy зарегистрирован" "src/com/iCo/util/VaultBridge.java" "net.milkbowl.vault.economy.Economy"
+expect_local "Vault подключён как soft-depend" "src/resources/plugin.yml" "softdepend: [Vault]"
+expect_local "адаптер LWC com.iCo6.* поставляется в JAR" "src/com/iCo6/system/Accounts.java" "package com.iCo6.system;"
+expect_local "обёртка LWC делегирует в com.iCo" "src/com/iCo6/iConomy.java" "com.iCo.iConomy.format(amount)"
+expect_local "LWC получает названия валюты" "src/com/iCo6/Constants.java" "getStringList()"
+expect_local "современные метаданные plugin.yml" "src/resources/plugin.yml" "api-version: 1.13"
+expect_local "UUID-счета в публичном API" "src/com/iCo/system/Account.java" "public UUID getUniqueId()"
+expect_local "миграция SQL-схемы для uuid" "src/resources/SQL/Core/Migrate-Add-UUID.sql" "ADD COLUMN uuid"
+expect_local "хранилище вынесено в интерфейс" "src/com/iCo/system/AccountStorage.java" "public interface AccountStorage"
+expect_local "пул соединений HikariCP" "src/com/iCo/IO/Database.java" "HikariDataSource"
+expect_local "DbUtils из Maven Central" "pom.xml" "<artifactId>commons-dbutils</artifactId>"
+expect_local "тесты JUnit запускаются в CI" "pom.xml" "<artifactId>junit</artifactId>"
+expect_local "сборка на JDK 17" ".github/workflows/release.yml" "java-version: '17'"
+expect_local "отдельная проверка на JDK 8" ".github/workflows/release.yml" "java-version: '8'"
+expect_local "атомарная запись MiNiDB" "src/com/iCo/IO/mini/file/Manager.java" "StandardCopyOption.ATOMIC_MOVE"
+expect_local "Thrun использует планировщик Bukkit" "src/com/iCo/util/Thrun.java" "runTaskAsynchronously"
+expect_local "контекст сообщений привязан к потоку" "src/com/iCo/util/Messaging.java" "ThreadLocal<CommandSender>"
+expect_local "шаблоны создаются заново" "src/com/iCo/iConomy.java" "public static Template newTemplate()"
+expect_local "оповещение о процентах" "src/com/iCo/system/Interest.java" "InterestAnnounce"
+expect_local "валидация имён SQL-таблиц" "src/com/iCo/system/Queried.java" "safeTableName"
+expect_local "событие создания счета" "src/com/iCo/system/Queried.java" "new AccountCreation(name)"
+expect_local "событие удаления счета" "src/com/iCo/system/Queried.java" "new AccountRemoval(name)"
+expect_local "событие очистки базы" "src/com/iCo/system/Queried.java" "new AccountReset(\"*\")"
+expect_local "событие установки баланса" "src/com/iCo/system/Queried.java" "new HoldingsSet(name, balance)"
+expect_local "сервисы Bukkit зарегистрированы" "src/com/iCo/iConomy.java" "getServicesManager().register"
+expect_local "жизненный цикл /reload не обнуляет статику" "src/com/iCo/iConomy.java" "Queried.reset();"
+expect_local "импорт старых balances.mini" "tools/import-mini.py" "def self_test()"
+expect_local "правило авто-релиза зафиксировано" "RELEASING.md" "КЛЮЧЕВОЕ ПРАВИЛО"
+forbid_local "аварийный пропуск релиза удалён" ".github/workflows/release.yml" "[skip release]"
+forbid_tree "вендорный DbUtils удалён" "src/com/iCo" "com.iCo.util.org.apache.commons.dbutils"
+forbid_tree "числовые ID предметов не используются" "src/com/iCo" "getTypeId()"
+forbid_tree "общий статический шаблон не используется" "src/com/iCo" "iConomy.Template"
 
 log ""
 log "Итог: дрейф контракта = ${FAILURES}, предупреждений = ${WARNINGS}."

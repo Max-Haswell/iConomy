@@ -6,6 +6,7 @@ import org.bukkit.entity.Player;
 import com.iCo.iConomy;
 import com.iCo.util.Template;
 import com.iCo.util.Common;
+import com.iCo.util.Messaging;
 
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -16,10 +17,10 @@ import java.util.List;
 import java.util.Locale;
 
 public class Interest implements Runnable {
-    Template Template = null;
+    private final String directory;
 
     public Interest(String directory) {
-        Template = new Template(directory, "Template.yml");
+        this.directory = directory;
     }
 
     @Override
@@ -46,7 +47,7 @@ public class Interest implements Runnable {
                max = Constants.Nodes.InterestMax.getDouble(),
                amount = 0.0;
         
-        String table = Constants.Nodes.DatabaseTable.toString();
+        String table = Queried.safeTableName(Constants.Nodes.DatabaseTable.toString());
         String query = "UPDATE " + table + " SET balance = ? WHERE username = ?";
 
         for(String name: players) {
@@ -87,5 +88,29 @@ public class Interest implements Runnable {
             return;
 
         Queried.doInterest(query, queries);
+
+        // System.Interest.Announce.Enabled раньше читался из конфигурации,
+        // но нигде не использовался: узел interest.announcement оставался мёртвым.
+        if(Constants.Nodes.InterestAnnounce.getBoolean())
+            announce(queries);
+    }
+
+    private void announce(LinkedHashMap<String, HashMap<String, Object>> queries) {
+        for(java.util.Map.Entry<String, HashMap<String, Object>> entry : queries.entrySet()) {
+            org.bukkit.entity.Player player = iConomy.Server.getPlayer(entry.getKey());
+            if(player == null)
+                continue;
+
+            double original = ((Number) entry.getValue().get("original")).doubleValue();
+            double updated = ((Number) entry.getValue().get("balance")).doubleValue();
+            double gain = updated - original;
+            if(gain <= 0.0)
+                continue;
+
+            Template template = new Template(directory, "Template.yml");
+            template.set(Template.Node.INTEREST_ANNOUNCEMENT);
+            template.add("amount", iConomy.format(gain));
+            Messaging.send(player, template.parse());
+        }
     }
 }

@@ -7,11 +7,15 @@ import com.iCo.IO.mini.Arguments;
 import com.iCo.IO.mini.Mini;
 import com.iCo.util.Thrun;
 import com.iCo.util.Common;
+import com.iCo.system.events.AccountCreation;
+import com.iCo.system.events.AccountRemoval;
+import com.iCo.system.events.AccountReset;
+import com.iCo.system.events.HoldingsSet;
 import com.iCo.system.events.HoldingsUpdate;
 
-import com.iCo.util.org.apache.commons.dbutils.DbUtils;
-import com.iCo.util.org.apache.commons.dbutils.QueryRunner;
-import com.iCo.util.org.apache.commons.dbutils.ResultSetHandler;
+import org.apache.commons.dbutils.DbUtils;
+import org.apache.commons.dbutils.QueryRunner;
+import org.apache.commons.dbutils.ResultSetHandler;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -27,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 
 /**
  * Controls all account actions as well as SQL queries.
@@ -112,6 +117,59 @@ public class Queried {
         return true;
     }
 
+    /** Один источник истины вместо 12 повторов трёх проверок подряд. */
+    static boolean isFlat() {
+        return useMiniDB() || useInventoryDB() || useOrbDB();
+    }
+
+    /** Имя SQL-таблицы из конфига не должно стать инъекцией. */
+    public static String safeTableName(String name) {
+        String candidate = String.valueOf(name).trim();
+        if(candidate.matches("[A-Za-z_][A-Za-z0-9_]*"))
+            return candidate;
+
+        Common.warn("[iCo] Недопустимое имя SQL-таблицы: " + candidate
+                + "; используется iConomy");
+        return "iConomy";
+    }
+
+    static String table() {
+        return safeTableName(Constants.Nodes.DatabaseTable.toString());
+    }
+
+    /** Сбрасывает кэши хранилищ при /reload и выключении плагина. */
+    public static void reset() {
+        database = null;
+        inventory = null;
+    }
+
+    private static void fire(Event event) {
+        if(iConomy.Server == null || !iConomy.Server.isPrimaryThread())
+            return;
+
+        try {
+            iConomy.Server.getPluginManager().callEvent(event);
+        } catch (RuntimeException ex) {
+            Common.warn("[iCo] Ошибка вызова события "
+                    + event.getClass().getSimpleName() + ": " + ex);
+        }
+    }
+
+    /** UUID известен только в главном потоке Bukkit; поле nullable. */
+    private static String uuidFor(String name) {
+        if(iConomy.Server == null || !iConomy.Server.isPrimaryThread())
+            return null;
+
+        try {
+            org.bukkit.OfflinePlayer offline = iConomy.Server.getOfflinePlayer(name);
+            if(offline == null || offline.getUniqueId() == null)
+                return null;
+            return offline.getUniqueId().toString();
+        } catch (Throwable ex) {
+            return null;
+        }
+    }
+
     private static double argumentDouble(Arguments entry, String key, double fallback) {
         if(entry == null || !entry.hasKey(key))
             return fallback;
@@ -175,7 +233,7 @@ public class Queried {
     static List<String> accountList() {
         List<String> accounts = new ArrayList<String>();
 
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        if(isFlat()) {
             if (useInventoryDB())
                 accounts.addAll(inventory.getAllPlayers());
 
@@ -194,7 +252,7 @@ public class Queried {
             Connection c = iConomy.Database.getConnection();
 
             try{
-                String t = Constants.Nodes.DatabaseTable.toString();
+                String t = table();
                 accounts = run.query(c, "SELECT username FROM " + t, returnList);
             } catch (SQLException ex) {
                 Common.warn("[iCo] Error issueing SQL query: " + ex);
@@ -214,7 +272,7 @@ public class Queried {
         List<Account> finals = new ArrayList<Account>();
         List<String> total = new ArrayList<String>();
 
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        if(isFlat()) {
             if (useInventoryDB())
                 total.addAll(inventory.getAllPlayers());
 
@@ -229,7 +287,7 @@ public class Queried {
                 Connection c = iConomy.Database.getConnection();
 
                 try{
-                    String t = Constants.Nodes.DatabaseTable.toString();
+                    String t = table();
                     // NULL-статус означает «не скрыт»; раньше такие счета
                     // пропадали из /money top.
                     total = run.query(c, "SELECT username FROM " + t
@@ -253,14 +311,14 @@ public class Queried {
         total = new ArrayList<String>(new LinkedHashSet<String>(total));
         for (Iterator<String> it = total.iterator(); it.hasNext();) {
             String player = it.next();
-            if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+            if(isFlat()) {
                 accounts.add(new Account(player));
             } else {
                 finals.add(new Account(player));
             }
         }
         
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        if(isFlat()) {
             Collections.sort(accounts, new MoneyComparator());
 
             if(amount > accounts.size())
@@ -280,9 +338,9 @@ public class Queried {
     }
 
     static boolean createAccount(String name, Double balance, Integer status) {
-        Boolean created = false;
+        boolean created = false;
 
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        if(isFlat()) {
             if(hasAccount(name))
                 return false;
 
@@ -300,36 +358,61 @@ public class Queried {
 
             database.addIndex(Row.getKey(), Row);
             database.update();
+            created = true;
+        } else {
+            try {
+                QueryRunner run = new QueryRunner();
+                Connection c = iConomy.Database.getConnection();
 
-            return true;
+                try{
+                    String t = table();
+                    Integer amount = run.update(c, "INSERT INTO " + t
+                            + "(username, balance, status, uuid) values (?, ?, ?, ?)",
+                            name.toLowerCase(Locale.US), balance, status, uuidFor(name));
+
+                    if(amount > 0)
+                        created = true;
+                } catch (SQLException ex) {
+                    Common.warn("[iCo] Error issueing SQL query: " + ex);
+                } finally {
+                    DbUtils.close(c);
+                }
+            } catch (SQLException ex) {
+                Common.warn("[iCo] Database Error: " + ex);
+            }
         }
 
-        try {
-            QueryRunner run = new QueryRunner();
-            Connection c = iConomy.Database.getConnection();
-
-            try{
-                String t = Constants.Nodes.DatabaseTable.toString();
-                Integer amount = run.update(c, "INSERT INTO " + t + "(username, balance, status) values (?, ?, ?)", name.toLowerCase(Locale.US), balance, status);
-
-                if(amount > 0)
-                    created = true;
-            } catch (SQLException ex) {
-                Common.warn("[iCo] Error issueing SQL query: " + ex);
-            } finally {
-                DbUtils.close(c);
+        if(created) {
+            AccountCreation event = new AccountCreation(name);
+            fire(event);
+            if(event.isCancelled()) {
+                removeAccountQuietly(name);
+                return false;
             }
-        } catch (SQLException ex) {
-            Common.warn("[iCo] Database Error: " + ex);
         }
 
         return created;
     }
 
     static boolean removeAccount(String name) {
+        return removeAccount(name, true);
+    }
+
+    private static boolean removeAccountQuietly(String name) {
+        return removeAccount(name, false);
+    }
+
+    private static boolean removeAccount(String name, boolean announce) {
         Boolean removed = false;
 
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        if(announce) {
+            AccountRemoval event = new AccountRemoval(name);
+            fire(event);
+            if(event.isCancelled())
+                return false;
+        }
+
+        if(isFlat()) {
             if(database.hasIndex(name)) {
                 database.removeIndex(name);
                 removed = true;
@@ -360,7 +443,7 @@ public class Queried {
             Connection c = iConomy.Database.getConnection();
 
             try{
-                String t = Constants.Nodes.DatabaseTable.toString();
+                String t = table();
                 Integer amount = run.update(c, "DELETE FROM " + t + " WHERE username=?", name.toLowerCase(Locale.US));
 
                 if(amount > 0)
@@ -380,7 +463,7 @@ public class Queried {
     static boolean hasAccount(String name) {
         Boolean exists = false;
 
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        if(isFlat()) {
             if(useInventoryDB())
                 if (inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null)
                     return true;
@@ -397,7 +480,7 @@ public class Queried {
             Connection c = iConomy.Database.getConnection();
 
             try {
-                String t = Constants.Nodes.DatabaseTable.toString();
+                String t = table();
                 exists = run.query(c, "SELECT id FROM " + t + " WHERE username=?", returnBoolean, name.toLowerCase(Locale.US));
             } catch (SQLException ex) {
                 Common.warn("[iCo] Error issueing SQL query: " + ex);
@@ -417,7 +500,7 @@ public class Queried {
         if(!hasAccount(name))
             return balance;
 
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        if(isFlat()) {
             if(useInventoryDB())
                 if(inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null)
                     return inventory.getBalance(name);
@@ -439,7 +522,7 @@ public class Queried {
             Connection c = iConomy.Database.getConnection();
 
             try{
-                String t = Constants.Nodes.DatabaseTable.toString();
+                String t = table();
                 Double found = run.query(c, "SELECT balance FROM " + t + " WHERE username=?", returnBalance, name.toLowerCase(Locale.US));
                 if (found != null)
                     balance = found.doubleValue();
@@ -475,7 +558,7 @@ public class Queried {
         if(!hasAccount(name)) {
             createAccount(name, balance, 0);
             changed = true;
-        } else if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        } else if(isFlat()) {
             if(useInventoryDB()) {
                 if(inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null) {
                     inventory.setBalance(name, balance);
@@ -510,7 +593,7 @@ public class Queried {
                 Connection c = iConomy.Database.getConnection();
 
                 try{
-                    String t = Constants.Nodes.DatabaseTable.toString();
+                    String t = table();
                     int update = run.update(c, "UPDATE " + t
                             + " SET balance=? WHERE username=?",
                             balance, name.toLowerCase(Locale.US));
@@ -525,8 +608,11 @@ public class Queried {
             }
         }
 
-        if(logging && changed)
-            logBalanceChange(where, name, original, balance);
+        if(changed) {
+            fire(new HoldingsSet(name, balance));
+            if(logging)
+                logBalanceChange(where, name, original, balance);
+        }
     }
 
     /**
@@ -559,7 +645,7 @@ public class Queried {
         if (debit.isCancelled() || credit.isCancelled())
             return false;
 
-        if (useMiniDB() || useInventoryDB() || useOrbDB()) {
+        if (isFlat()) {
             try {
                 setBalanceQuietly(from, fromBalance - amount);
                 setBalanceQuietly(to, toEnding);
@@ -582,7 +668,7 @@ public class Queried {
             c.setAutoCommit(false);
 
             QueryRunner run = new QueryRunner();
-            String t = Constants.Nodes.DatabaseTable.toString();
+            String t = table();
             int debited = run.update(c, "UPDATE " + t
                     + " SET balance = balance - ? WHERE username = ? AND balance >= ?",
                     amount, from.toLowerCase(Locale.US), amount);
@@ -699,7 +785,7 @@ public class Queried {
     }
     
     public static void purgeDatabase() {
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        if(isFlat()) {
             // getIndices() возвращает живую карту: удаление при обходе keySet()
             // бросало ConcurrentModificationException на MiniDB (бэкенд по умолчанию).
             for(String index: new ArrayList<String>(database.getIndices().keySet()))
@@ -731,7 +817,7 @@ public class Queried {
                     Connection c = iConomy.Database.getConnection();
 
                     try {
-                        String t = Constants.Nodes.DatabaseTable.toString();
+                        String t = table();
                         Integer amount = run.update(c, "DELETE FROM " + t + " WHERE balance=?", Constants.Nodes.Balance.getDouble());
                     } catch (SQLException ex) {
                         Common.warn("[iCo] Error issueing SQL query: " + ex);
@@ -746,7 +832,12 @@ public class Queried {
     }
 
     static void emptyDatabase() {
-        if(useMiniDB() || useInventoryDB() || useOrbDB()) {
+        AccountReset reset = new AccountReset("*");
+        fire(reset);
+        if(reset.isCancelled())
+            return;
+
+        if(isFlat()) {
             for(String index: new ArrayList<String>(database.getIndices().keySet()))
                 database.removeIndex(index);
 
@@ -773,7 +864,7 @@ public class Queried {
                     Connection c = iConomy.Database.getConnection();
 
                     try {
-                        String t = Constants.Nodes.DatabaseTable.toString();
+                        String t = table();
                         // DELETE FROM поддерживают H2, SQLite, MySQL и PostgreSQL;
                         // команда очистки таблицы в SQLite отсутствует и ломала /money empty.
                         run.update(c, "DELETE FROM " + t);
@@ -809,7 +900,7 @@ public class Queried {
             Connection c = iConomy.Database.getConnection();
 
             try{
-                String t = Constants.Nodes.DatabaseTable.toString();
+                String t = table();
                 Integer found = run.query(c, "SELECT status FROM " + t + " WHERE username=?", returnStatus, name.toLowerCase(Locale.US));
                 if (found != null)
                     status = found.intValue();
@@ -850,7 +941,7 @@ public class Queried {
             Connection c = iConomy.Database.getConnection();
 
             try{
-                String t = Constants.Nodes.DatabaseTable.toString();
+                String t = table();
                 int update = run.update(c, "UPDATE " + t + " SET status=? WHERE username=?", status, name.toLowerCase(Locale.US));
             } catch (SQLException ex) {
                 Common.warn("[iCo] Error issueing SQL query: " + ex);

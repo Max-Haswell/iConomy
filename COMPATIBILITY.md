@@ -19,7 +19,8 @@
 | [PermissionsEx](https://github.com/Max-Haswell/PermissionsEx) | `arena/324fa2da-permissionsex` | Права игроков/групп; реализует SuperPerms | `ru.tehkode:PermissionsEx` (`${revision}`), `bukkit:1.8.8-R0.1-SNAPSHOT` |
 
 Сам iConomy: `com.iCo`, `main: com.iCo.iConomy`, команда `/money` (алиасы `iConomy`, `iCo`),
-компилируется против `org.bukkit:bukkit:1.7.9-R0.2`, JDK 8, `source/target 1.6`.
+компилируется против `org.bukkit:bukkit:1.7.9-R0.2`, байткод `source/target 1.8`,
+релизная сборка на JDK 17 плюс отдельная задача `jdk8-compat`.
 
 ---
 
@@ -32,7 +33,7 @@
 |---|---|---|
 | `Server#getOnlinePlayers()` | `Collection<? extends Player>` (старый вариант — `_INVALID_getOnlinePlayers(): Player[]`) | да, 7 точек (`Interest`, `Queried`) |
 | `Server#getPlayer(String)`, `getPluginManager()`, `getLogger()`, `getWorlds()` | есть | да |
-| `Material#getMaterial(int)`, `ItemStack(int,int,short)`, `ItemStack#getTypeId()` | есть | да, `InventoryDB` |
+| `Material#getMaterial(int)`, `ItemStack(int,int,short)`, `ItemStack#getTypeId()` | есть | только в legacy-фолбэке `InventoryDB`; основной путь — `Material` / `ItemStack(Material,int)` / `getType()` |
 | `Player#getTotalExperience()`, `setTotalExperience(int)`, `getExp()`, `setExp(float)`, `updateInventory()` | есть | да, `OrbDB` / `InventoryDB` |
 | `YamlConfiguration.loadConfiguration(File)`, `Permission(String)` | есть | да, `Constants` / `hasPermissions` |
 | `PlayerJoinEvent`, `@EventHandler`, `registerEvents` | есть | да, `listeners/players` |
@@ -65,10 +66,13 @@
   сервера надёжнее `MiniDB`/`H2DB`.
 - Плагин собран против `1.7.9-R0.2`, ядро даёт `1.7.9-R0.3-SNAPSHOT`; любые новые вызовы
   Bukkit API нужно сверять с `HaswellCore/bukkit/` — проверка в CI ловит дрейф сигнатур.
+- С `v7.15` SQL-бэкенды работают через HikariCP, вендорный DbUtils заменён на
+  `commons-dbutils:1.7` из Maven Central; обе библиотеки упакованы в JAR, поэтому
+  `PluginClassLoader` ядра по-прежнему не требует внешних файлов.
 
 ---
 
-## 2. LWC — экономика пока не подключается
+## 2. LWC — экономика подключена в `v7.15`
 
 `LWC.java` выбирает провайдера валюты в таком порядке:
 
@@ -78,22 +82,27 @@
    - **всё остальное** → `iConomy6Currency` (пакет `com.iCo6.*`);
 3. иначе BOSEconomy / Essentials / `NoCurrency`.
 
-Наш main-класс — `com.iCo.iConomy` → LWC выбирает `iConomy6Currency`, который линкуется с
-`com.iCo6.iConomy`, `com.iCo6.system.Accounts`, `com.iCo6.Constants`. Этого пакета в iConomy 7.1
-нет: возникает `NoClassDefFoundError`, LWC его глушит (`catch (NoClassDefFoundError e) {}`)
-и **молча остаётся с `NoCurrency`** — платные защиты перестают списывать деньги.
-В `core/pom.xml` LWC эти API подключены как `system`-зависимости от `lib/plugins/iConomy5.jar`
-и `lib/plugins/iConomy6.jar`, то есть смена пакета в нашем плагине ничего не исправит.
+Наш main-класс — `com.iCo.iConomy` → LWC выбирает `iConomy6Currency`. До `v7.15`
+пакета `com.iCo6.*` в JAR не было: LWC глушил `NoClassDefFoundError` и молча
+оставался с `NoCurrency`, платные защиты не списывали деньги.
 
-Варианты решения (нужно выбрать до включения экономики в LWC):
+**Исправлено в `v7.15` — работают оба пути сразу:**
 
-- **A (рекомендуется):** реализовать в iConomy провайдера Vault `Economy` и зарегистрировать его
-  в `ServicesManager`. Требует зависимости VaultAPI и наличия Vault на сервере; тогда LWC
-  пойдёт по ветке 1. Заодно снимет проблему с другими плагинами-магазинами.
-- **B:** добавить в LWC адаптер `com.iCo.*` (правка в чужом репозитории, ветка
-  `arena/8f1b5ccc-lwc`) и условие в выборе провайдера.
-- **C:** поставить в iConomy JAR классы-обёртки `com.iCo6.*`, делегирующие в `com.iCo.*`.
-  Быстро, но грязно и конфликтует с настоящим iConomy 6.
+- `src/com/iCo/util/VaultBridge.java` реализует `net.milkbowl.vault.economy.Economy`
+  через динамический Proxy и reflection, регистрирует провайдера в
+  `ServicesManager` и снимает регистрацию в `onDisable()`. Vault необязателен:
+  `plugin.yml` объявляет его `softdepend`, а при отсутствии классов мост просто
+  не включается. Банковские методы Vault возвращают `NOT_IMPLEMENTED`.
+- `src/com/iCo6/{Constants,iConomy}.java` и `src/com/iCo6/system/{Accounts,Account,Holdings}.java`
+  — обёртки над `com.iCo.*`, соответствующие бинарному контракту
+  `iConomy6Currency.java` (`Constants.Nodes.Major.getStringList()`,
+  `iConomy.format(double)`, `Accounts.get(String)`, `Account.getHoldings()`,
+  `Holdings.add/subtract/hasEnough/getBalance()`). В слое совместимости сохранено
+  поведение iConomy 6 — `get(name)` создаёт отсутствующий счёт; основной API
+  `com.iCo.system.Accounts` по-прежнему не создаёт счета при чтении.
+
+Правки в чужом репозитории LWC не требуются. Проверка контракта CI теперь
+требует наличия обоих мостов и падает с `DRIFT`, если они исчезнут.
 
 Также LWC использует PEX для прав (`VaultPermissions` → `PEXPermissions` → …) и собран против
 API 1.8.8, тогда как ядро даёт 1.7.9-R0.3 — это уже зона ответственности LWC, но при смене
@@ -141,8 +150,13 @@ PEX подменяет `Permissible` игрока (`SuperpermsListener`, `regexp
 - наличие демонов в `Thrun`, планировщика Bukkit, `getWorldFolder()`, поддержки
   `TAG_Int_Array`, всех четырёх JDBC-драйверов в `pom.xml`;
 - в шаге «Verify artifact» — что классы драйверов реально лежат внутри собранного JAR;
-- предупреждения о двух оставшихся разрывах (отсутствие Vault `Economy`, адаптер LWC `com.iCo6.*`);
+- обязательное наличие моста Vault `Economy`, обёрток `com.iCo6.*` для LWC,
+  `api-version`, UUID-счетов, HikariCP, `AccountStorage`, атомарной записи
+  MiniDB, JUnit-тестов и правила «релиз всегда» без `[skip release]`;
+- отсутствие вендорного DbUtils, `getTypeId()`, общего статического `iConomy.Template`
+  и числовых ID предметов в основном коде;
 - отсутствие регрессий, найденных при аудите `v7.11` (см. [AUDIT.md](AUDIT.md)).
+  Известных WARN больше нет: `0 DRIFT / 0 WARN`.
 
 Локально:
 
@@ -161,12 +175,14 @@ bash .github/scripts/check-compatibility.sh
 3. Если меняются **узлы прав** → сверить `iConomy.java`, `plugin.yml` и конфиги PEX.
 4. Если меняется **версия Bukkit API / JDK / способ вызова Bukkit-методов** → сверить с
    `HaswellCore/bukkit/` (особенно `Server#getOnlinePlayers`).
-5. Если меняется **публичное API** (`Accounts`, `Holdings`, `Queried`, события) → проверить,
-   не используют ли его адаптеры LWC и не нужен ли слой совместимости `com.iCo6`.
+5. Если меняется **публичное API** (`Accounts`, `Holdings`, `Queried`, события,
+   `AccountStorage`, Vault `Economy`) → проверить обёртки `com.iCo6.*`, мост
+   `VaultBridge` и сервисы, зарегистрированные в `ServicesManager`.
 6. Если меняется **работа с БД / файлами** → учесть, что ядро не подтягивает библиотеки
    автоматически, а `InventoryDB` пишет в `players/*.dat` ядра.
 7. После пуша убедиться, что шаг «Compatibility check» в Actions зелёный, а релиз
-   получил ожидаемый номер (см. `RELEASING.md`).
+   получил ожидаемый номер (см. `RELEASING.md`). Релиз создаётся **всегда**:
+   исключений по сообщению коммита нет.
 
 ---
 
@@ -175,6 +191,7 @@ bash .github/scripts/check-compatibility.sh
 | Релиз | Что сделано |
 |---|---|
 | `v7.4` | Зафиксирован контракт совместимости с HaswellCore / LWC / PermissionsEx, добавлена проверка в CI. Исправлен бинарный разрыв `getOnlinePlayers()` с ядром HaswellCore (`1.7.9-R0.3`), все 7 вызовов переведены на `Common.onlinePlayers()`. |
+| `v7.15` | Большое портирование ([PORTING.md](PORTING.md)): закрыты оба известных WARN — зарегистрирован Vault `Economy` и добавлен слой `com.iCo6.*` для LWC. Заодно Maven Central вместо вендорного DbUtils, HikariCP, `AccountStorage`, Bukkit scheduler, атомарная запись MiniDB, `api-version`, UUID, 5 кастомных событий, корректный `/reload`, JUnit и авто-релиз без исключений. |
 | `v7.14` | Второй повторный аудит кода ([AUDIT-2.md](AUDIT-2.md)): безопасные геттеры конфигурации, парсер команд и шаблоны, SQL-журнал транзакций, отказ от автосоздания счетов, поддержка онлайн-игроков InventoryDB/OrbDB, журнал изменения баланса, защита NBT и единый логгер файлового менеджера. Контракт CI расширен, 2 известных предупреждения сохранены. |
 | `v7.13` | Из release notes всех 12 опубликованных релизов удалены жирные слова-категории; в таблице осталось только пронумерованное описание изменений. Генератор, документация и проверка контракта обновлены. |
 | `v7.12` | Формат git-тегов приведён к `v7.N`: переименованы все опубликованные теги, обновлены автоматический счётчик версий, workflow, release notes, документация и проверка контракта. Имя JAR-ассета оставлено прежним. |

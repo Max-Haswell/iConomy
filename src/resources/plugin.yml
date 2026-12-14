@@ -8,27 +8,15 @@ version: ${project.version}
 commands:
     money:
       aliases: [iConomy, iCo]
-      description: Distrobute, Check, Use Currency.
+      description: Distribute, check and use currency.
 
-# Generator Data
-generators: [bukget]
-categories: [ECON]
-description: Simple, easy, and intuitive economy for minecraft.
-maintainer: Nijikokun
+# Современные метаданные: api-version игнорируется ядром 1.7.9,
+# но корректно читается Spigot/Paper 1.13+. Vault нужен только как soft-depend.
+api-version: 1.13
+softdepend: [Vault]
+description: Simple, easy, and intuitive economy for Minecraft.
 authors: [Nijikokun, SpaceManiac]
-website: http://github.com/iConomy/Core
-thread: http://bit.ly/iConomy
-location: "http://mirror.nexua.org/iConomy/Latest Build/iConomy.jar"
-conflicts: []
-required: []
-optional: [Permissions]
-engine:
-    craftbukkit:
-        min: 0
-        max: 1100
-    glowstone:
-        min: 1
-        max: 100
+website: https://github.com/Max-Haswell/iConomy
 
 # SuperPerms data
 permissions:

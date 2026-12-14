@@ -9,9 +9,15 @@ import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Set;
 import java.util.logging.Level;
 
@@ -113,6 +119,44 @@ public final class Manager {
             Common.error(text, (Throwable) message);
         else
             Common.warn(text);
+    }
+
+    /**
+     * Полная перезапись файла через временный файл и атомарный rename.
+     * Раньше FileWriter обрезал accounts.mini до записи: обрыв потока или
+     * падение JVM в этот момент оставляло экономику с пустым/битым файлом.
+     */
+    public boolean atomicWrite(List<String> newLines) {
+        File target = new File(directory, file);
+        File temporary = null;
+
+        try {
+            new File(directory).mkdirs();
+            temporary = File.createTempFile("." + file + "-", ".tmp", new File(directory));
+            Files.write(temporary.toPath(), newLines, Charset.forName("UTF-8"));
+
+            try {
+                Files.move(temporary.toPath(), target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(temporary.toPath(), target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            this.lines = new LinkedList<String>(newLines);
+            StringBuilder sb = new StringBuilder();
+            for(String line : newLines)
+                sb.append(line).append('\n');
+            this.source = sb.toString().trim();
+            return true;
+        } catch (IOException ex) {
+            this.log(Level.SEVERE, ex);
+            return false;
+        } finally {
+            if(temporary != null && temporary.exists() && !temporary.delete())
+                this.log(Level.WARNING, "Не удалось удалить временный файл " + temporary);
+        }
     }
 
     public boolean exists() {
@@ -285,34 +329,20 @@ public final class Manager {
     }
 
     public boolean write(String directory, String file, Object[] lines) {
-        BufferedWriter output;
-
-        this.existsCreate(directory, file);
-
+        File previousDirectory = new File(this.directory);
+        String previousFile = this.file;
+        this.directory = directory;
+        this.file = file;
         try {
-            output = new BufferedWriter(new FileWriter(new File(directory, file)));
-
-            try {
-                for (Object line : lines) {
-                    output.write(String.valueOf(line));
-                    output.newLine();
-                }
-
-                output.close();
-            } catch (IOException ex) {
-                this.log(Level.SEVERE, ex);
-                output.close();
-                return false;
-            }
-
-            return true;
-        } catch (FileNotFoundException ex) {
-            this.log(Level.SEVERE, ex);
-        } catch (IOException ex) {
-            this.log(Level.SEVERE, ex);
+            this.existsCreate(directory, file);
+            List<String> output = new ArrayList<String>();
+            for(Object line : lines)
+                output.add(String.valueOf(line));
+            return atomicWrite(output);
+        } finally {
+            this.directory = previousDirectory.getPath();
+            this.file = previousFile;
         }
-
-        return false;
     }
 
     public boolean remove(Object line) {
@@ -332,39 +362,30 @@ public final class Manager {
     }
 
     public boolean remove(String directory, String file, Object[] lines) {
-        BufferedWriter writer;
         this.existsCreate(directory, file);
-        this.read(directory, file);
-
-        File input = new File(directory, file);
-
-        try {
-            writer = new BufferedWriter(new FileWriter(input));
-
-            try {
-                for(String current: this.lines) {
-                    boolean found = false;
-
-                    for(Object line: lines)
-                        if(current.equals(String.valueOf(line))) found = true;
-
-                    if(!found) {
-                        writer.write(current);
-                        writer.newLine();
-                    }
-                }
-
-                writer.close();
-            } catch(IOException e) {
-                writer.close();
-                return false;
-            }
-
-        } catch (Exception e) {
+        if(!this.read(directory, file))
             return false;
+
+        List<String> kept = new ArrayList<String>();
+        for(String current : this.lines) {
+            boolean found = false;
+            for(Object line : lines)
+                if(current.equals(String.valueOf(line)))
+                    found = true;
+            if(!found)
+                kept.add(current);
         }
 
-        return true;
+        String previousDirectory = this.directory;
+        String previousFile = this.file;
+        this.directory = directory;
+        this.file = file;
+        try {
+            return atomicWrite(kept);
+        } finally {
+            this.directory = previousDirectory;
+            this.file = previousFile;
+        }
     }
 
     public void removeDuplicates() {
@@ -379,41 +400,29 @@ public final class Manager {
         Set<String> uniqueLines = new LinkedHashSet<String>();
         this.existsCreate(directory, file);
         File input = new File(directory, file);
-        BufferedWriter writer;
-        BufferedReader reader;
-        String line;
+        BufferedReader reader = null;
 
         try {
             reader = new BufferedReader(new FileReader(input));
-
-            try {
-                while ((line = reader.readLine()) != null) {
-                    uniqueLines.add(line);
-                }
-
-                reader.close();
-            } catch(IOException e) {
-                reader.close();
-                return;
-            }
-
-            writer = new BufferedWriter(new FileWriter(input));
-
-            try {
-                for(String current: uniqueLines) {
-                    writer.write(current);
-                    writer.newLine();
-                }
-
-                writer.close();
-            } catch(IOException e) {
-                writer.close();
-                return;
-            }
-        } catch (Exception e) {
-            Common.log(e);
-            return;
+            String line;
+            while((line = reader.readLine()) != null)
+                uniqueLines.add(line);
+        } catch (IOException ex) {
+            this.log(Level.SEVERE, ex);
+        } finally {
+            if(reader != null)
+                try { reader.close(); } catch (IOException ignored) { }
         }
-        return;
+
+        String previousDirectory = this.directory;
+        String previousFile = this.file;
+        this.directory = directory;
+        this.file = file;
+        try {
+            atomicWrite(new ArrayList<String>(uniqueLines));
+        } finally {
+            this.directory = previousDirectory;
+            this.file = previousFile;
+        }
     }
 }
