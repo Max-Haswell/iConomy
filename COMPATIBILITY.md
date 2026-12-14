@@ -37,7 +37,7 @@
 | `YamlConfiguration.loadConfiguration(File)`, `Permission(String)` | есть | да, `Constants` / `hasPermissions` |
 | `PlayerJoinEvent`, `@EventHandler`, `registerEvents` | есть | да, `listeners/players` |
 
-**Бывший разрыв (P0, исправлен в `iConomy-v7.4`):** в `1.7.9-R0.2` метод
+**Бывший разрыв (P0, исправлен в `v7.4`):** в `1.7.9-R0.2` метод
 `getOnlinePlayers()` возвращал `Player[]`, поэтому скомпилированный вызов имеет дескриптор
 `()[Lorg/bukkit/entity/Player;`. На HaswellCore такого метода нет → `NoSuchMethodError` при
 начислении процентов, purge/empty, `OrbDB`/`InventoryDB` и в `/money top`.
@@ -45,7 +45,7 @@
 оба варианта (`Player[]` и `Collection`), с фолбэком на `_INVALID_getOnlinePlayers()`.
 **Прямые вызовы `iConomy.Server.getOnlinePlayers()` запрещены** — это проверяется в CI.
 
-### Что исправлено в `iConomy-v7.5` (полный список разрывов с ядром)
+### Что исправлено в `v7.5` (полный список разрывов с ядром)
 
 | # | Проблема на HaswellCore | Исправление |
 |---|---|---|
@@ -107,7 +107,7 @@ API 1.8.8, тогда как ядро даёт 1.7.9-R0.3 — это уже зо
 PEX подменяет `Permissible` игрока (`SuperpermsListener`, `regexperms/*`), а iConomy вызывает
 `player.hasPermission(node)`.
 
-**Исправлено в `iConomy-v7.11` (бывший разрыв P1):** код проверял узлы `iCo.*`
+**Исправлено в `v7.11` (бывший разрыв P1):** код проверял узлы `iCo.*`
 (`iCo.holdings`, `iCo.payment`, `iCo.accounts.*`), а `plugin.yml` объявлял и документировал
 `iConomy.*` — выданный PEX документированный узел `iConomy.payment` или wildcard
 `iConomy.*` не срабатывал. Теперь все 14 узлов в `iConomy.java` приведены к `iConomy.*`,
@@ -133,13 +133,14 @@ PEX подменяет `Permissible` игрока (`SuperpermsListener`, `regexp
 - версию Bukkit и SuperPerms-мост в PEX;
 - наш `main`, версию Bukkit в `pom.xml`, наличие `Common.onlinePlayers()` и **отсутствие**
   прямых вызовов `Server.getOnlinePlayers()`;
+- формат git-тегов `v7.N` в `release.yml` / `next-version.sh`, поиск предыдущего тега по `v7.*`;
 - отсутствие сетевой загрузки драйверов, `wget`, `Locale.setDefault`, `java.util.Timer`,
   зависимости от `com.nijikokun.*`, бесконечного цикла в `/money top`;
 - наличие демонов в `Thrun`, планировщика Bukkit, `getWorldFolder()`, поддержки
   `TAG_Int_Array`, всех четырёх JDBC-драйверов в `pom.xml`;
 - в шаге «Verify artifact» — что классы драйверов реально лежат внутри собранного JAR;
 - предупреждения о двух оставшихся разрывах (отсутствие Vault `Economy`, адаптер LWC `com.iCo6.*`);
-- отсутствие регрессий, найденных при аудите `iConomy-v7.11` (см. [AUDIT.md](AUDIT.md)).
+- отсутствие регрессий, найденных при аудите `v7.11` (см. [AUDIT.md](AUDIT.md)).
 
 Локально:
 
@@ -171,6 +172,7 @@ bash .github/scripts/check-compatibility.sh
 
 | Релиз | Что сделано |
 |---|---|
-| `iConomy-v7.4` | Зафиксирован контракт совместимости с HaswellCore / LWC / PermissionsEx, добавлена проверка в CI. Исправлен бинарный разрыв `getOnlinePlayers()` с ядром HaswellCore (`1.7.9-R0.3`), все 7 вызовов переведены на `Common.onlinePlayers()`. |
-| `iConomy-v7.11` | Повторный аудит кода ([AUDIT.md](AUDIT.md)): 23 исправления — отрицательные суммы команд, атомарный перевод `/money pay`, ложный `false` при создании SQL-счета, форматирование валюты, проценты на H2/PostgreSQL, `/money empty` на SQLite, конверсия 5.x → 6.x, защита от битого NBT, успешные `return true` в командах, узлы прав `iConomy.*`. Разрыв с PEX устранён; в CI осталось 2 предупреждения (Vault и адаптер LWC). |
-| `iConomy-v7.5` | Устранены все найденные разрывы с HaswellCore: драйверы в JAR без сетевой загрузки, безопасная работа с NBT 1.7.10/Forge, главный поток Bukkit вместо фоновых `Timer`, демон-потоки, отказ от глобальной локали и мёртвой зависимости Permissions 2.7.4, корректное отключение при ошибке БД, фикс конфигов и вечного цикла в `/money top`. |
+| `v7.4` | Зафиксирован контракт совместимости с HaswellCore / LWC / PermissionsEx, добавлена проверка в CI. Исправлен бинарный разрыв `getOnlinePlayers()` с ядром HaswellCore (`1.7.9-R0.3`), все 7 вызовов переведены на `Common.onlinePlayers()`. |
+| `v7.12` | Формат git-тегов приведён к `v7.N`: переименованы все опубликованные теги, обновлены автоматический счётчик версий, workflow, release notes, документация и проверка контракта. Имя JAR-ассета оставлено прежним. |
+| `v7.11` | Повторный аудит кода ([AUDIT.md](AUDIT.md)): 23 исправления — отрицательные суммы команд, атомарный перевод `/money pay`, ложный `false` при создании SQL-счета, форматирование валюты, проценты на H2/PostgreSQL, `/money empty` на SQLite, конверсия 5.x → 6.x, защита от битого NBT, успешные `return true` в командах, узлы прав `iConomy.*`. Разрыв с PEX устранён; в CI осталось 2 предупреждения (Vault и адаптер LWC). |
+| `v7.5` | Устранены все найденные разрывы с HaswellCore: драйверы в JAR без сетевой загрузки, безопасная работа с NBT 1.7.10/Forge, главный поток Bukkit вместо фоновых `Timer`, демон-потоки, отказ от глобальной локали и мёртвой зависимости Permissions 2.7.4, корректное отключение при ошибке БД, фикс конфигов и вечного цикла в `/money top`. |

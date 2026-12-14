@@ -1,9 +1,9 @@
 name: Auto release
 
 # ПРАВИЛО (зафиксировано в RELEASING.md):
-#   базовая версия iConomy-v7.1; каждый push с изменениями = новый релиз,
+#   базовая версия v7.1; каждый push с изменениями = новый релиз,
 #   минорная часть увеличивается на 1 (7.1 -> 7.2 -> ... -> 7.10 -> ...).
-#   Номер берётся из git-тегов iConomy-v7.N, а не из файла в репозитории,
+#   Номер берётся из git-тегов v7.N, а не из файла в репозитории,
 #   чтобы автоматический коммит версии не порождал бесконечный цикл релизов.
 #   В релиз публикуется ТОЛЬКО JAR: архив исходников и SHA256SUMS не нужны.
 #   Перед сборкой проверяется контракт совместимости (COMPATIBILITY.md).
@@ -60,7 +60,7 @@ jobs:
             V="$(bash .github/scripts/next-version.sh)"
           fi
           [[ "${V}" =~ ^7\.[0-9]+$ ]] || { echo "::error::Некорректная версия: ${V}"; exit 1; }
-          TAG="iConomy-v${V}"
+          TAG="v${V}"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             echo "::error::Релиз ${TAG} уже существует — задайте другую версию вручную"
             exit 1
@@ -128,7 +128,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          PREV="$(git describe --tags --match 'iConomy-v7.*' --abbrev=0 2>/dev/null || true)"
+          PREV="$(git describe --tags --match 'v7.*' --abbrev=0 2>/dev/null || true)"
           export PREV SHA="${GITHUB_SHA}" REPO="${GITHUB_REPOSITORY}"
           python3 .github/scripts/release-notes.py
           cat RELEASE_NOTES.md

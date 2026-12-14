@@ -89,7 +89,7 @@
 
     <build>
         <defaultGoal>clean install</defaultGoal>
-        <!-- Имя артефакта совпадает с тегом релиза: iConomy-v7.1.jar, iConomy-v7.2.jar ... -->
+        <!-- Имя артефакта: iConomy-v7.N.jar; тег релиза: v7.N (префикс тега не входит в имя JAR). -->
         <finalName>${project.artifactId}-v${project.version}</finalName>
         <sourceDirectory>${basedir}/src/</sourceDirectory>
 

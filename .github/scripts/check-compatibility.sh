@@ -185,6 +185,11 @@ else
     fail "между пунктами установки нет пустых строк"
 fi
 expect_local "CI использует шаблон release notes" ".github/workflows/release.yml" "python3 .github/scripts/release-notes.py"
+expect_local "тег релиза имеет формат v7.N" ".github/workflows/release.yml" 'TAG="v${V}"'
+expect_local "предыдущий тег ищется по v7.*" ".github/workflows/release.yml" "--match 'v7.*'"
+expect_local "счётчик версий читает теги v7.N" ".github/scripts/next-version.sh" 'PREFIX="v"'
+forbid_local "старый префикс тегов удалён из workflow" ".github/workflows/release.yml" 'TAG="iConomy-v${V}"'
+forbid_local "старый префикс тегов удалён из счётчика" ".github/scripts/next-version.sh" 'PREFIX="iConomy-v"'
 expect_local "заголовок релиза в стиле Haswell" ".github/workflows/release.yml" '--title "iConomy ${V}"'
 forbid_local "в release notes нет блока «Состав релиза»" ".github/scripts/release-notes.py" "Состав релиза"
 forbid_local "в release notes нет ссылок на документацию внизу" ".github/scripts/release-notes.py" "Правило версионирования:"
