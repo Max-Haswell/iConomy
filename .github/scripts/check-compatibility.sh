@@ -159,6 +159,9 @@ expect_local "Thrun — демон" "src/com/iCo/util/Thrun.java" "setDaemon(tru
 expect_local "путь к данным игрока через getWorldFolder()" "src/com/iCo/IO/InventoryDB.java" "getWorldFolder()"
 expect_local "NBT понимает TAG_Int_Array" "src/com/iCo/util/nbt/NBTConstants.java" "TYPE_INT_ARRAY = 11"
 expect_local "компаратор балансов без потери точности" "src/com/iCo/system/Queried.java" "Double.compare("
+expect_local "единый шаблон release notes" ".github/scripts/release-notes.py" "## Внесённые изменения"
+expect_local "CI использует шаблон release notes" ".github/workflows/release.yml" "python3 .github/scripts/release-notes.py"
+expect_local "заголовок релиза в стиле Haswell" ".github/workflows/release.yml" '--title "iConomy ${V}"'
 expect_local "H2 в JAR" "pom.xml" "<artifactId>h2</artifactId>"
 expect_local "SQLite-драйвер в JAR" "pom.xml" "<artifactId>sqlite-jdbc</artifactId>"
 expect_local "MySQL-драйвер в JAR" "pom.xml" "<artifactId>mysql-connector-j</artifactId>"

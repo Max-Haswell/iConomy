@@ -129,30 +129,8 @@ jobs:
         run: |
           set -euo pipefail
           PREV="$(git describe --tags --match 'iConomy-v7.*' --abbrev=0 2>/dev/null || true)"
-          {
-            echo "## ${TAG}"
-            echo
-            echo "Автоматический релиз коммита \`${GITHUB_SHA}\` (ветка \`${GITHUB_REF_NAME}\`)."
-            echo
-            echo "### Изменения"
-            echo
-            if [[ -n "${PREV}" ]]; then
-              echo "_С момента \`${PREV}\`:_"
-              echo
-              git log --no-merges --pretty=format:'- %s (%h)' "${PREV}..${GITHUB_SHA}" || true
-            else
-              echo "_Первый релиз, коммит сборки:_"
-              echo
-              git log --no-merges --pretty=format:'- %s (%h)' -1 "${GITHUB_SHA}" || true
-            fi
-            echo
-            echo
-            echo "### Артефакт"
-            echo
-            echo "- \`iConomy-v${V}.jar\` — собранный плагин (Bukkit 1.7.9 / Java 8)"
-            echo
-            echo "Нумерация: \`iConomy-v7.1\` -> \`iConomy-v7.2\` -> … (см. RELEASING.md)."
-          } > RELEASE_NOTES.md
+          export PREV SHA="${GITHUB_SHA}" REPO="${GITHUB_REPOSITORY}"
+          python3 .github/scripts/release-notes.py
           cat RELEASE_NOTES.md
 
       - name: Publish GitHub release
@@ -164,7 +142,7 @@ jobs:
           gh release create "${TAG}" \
             "target/iConomy-v${V}.jar" \
             --target "${GITHUB_SHA}" \
-            --title "${TAG}" \
+            --title "iConomy ${V}" \
             --notes-file RELEASE_NOTES.md
 
       - name: Summary
