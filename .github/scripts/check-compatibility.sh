@@ -171,6 +171,10 @@ expect_local "описания берутся из тела коммита" ".gi
 forbid_local "в описаниях нет счётчика файлов" ".github/scripts/release-notes.py" "Затронуто файлов"
 forbid_local "в описаниях нет шаблонной фразы про документацию" ".github/scripts/release-notes.py" "актуализация документации проекта"
 forbid_local "в таблице нет строки про проверки CI" ".github/scripts/release-notes.py" "сборка на JDK 8"
+forbid_local "в описаниях нет жирных категорий" ".github/scripts/release-notes.py" "**КАТЕГОРИЯ**"
+forbid_local "генератор не подставляет категории" ".github/scripts/release-notes.py" "**%s**"
+forbid_local "справочник категорий удалён из генератора" ".github/scripts/release-notes.py" "GROUPS"
+forbid_local "в правиле нет жирных категорий" "RELEASING.md" "жирная категория"
 # Пункты установки идут подряд: пустая строка между ними — лишний отступ.
 if python3 - ".github/scripts/release-notes.py" <<'PYCODE'
 import sys
