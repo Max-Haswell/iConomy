@@ -1,5 +1,7 @@
 package com.iCo.IO.mini.file;
 
+import com.iCo.util.Common;
+
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
@@ -406,7 +408,7 @@ public final class Manager {
                 return;
             }
         } catch (Exception e) {
-            System.out.println(e);
+            Common.log(e);
             return;
         }
         return;

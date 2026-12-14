@@ -1,5 +1,7 @@
 package com.iCo.IO.mini;
 
+import com.iCo.util.Common;
+
 import com.iCo.IO.mini.file.Manager;
 import java.io.File;
 
@@ -119,8 +121,8 @@ public class Mini {
         Double amount = mini.getArguments("Nijikokun").getDouble("money");
         mini.setArgument("Nijikokun", "money", (amount + 2), true);
 
-        System.out.println(mini.getArguments("Nijikokun").getDouble("money"));
-        System.out.println(mini.getIndices().toString());
+        Common.log(mini.getArguments("Nijikokun").getDouble("money"));
+        Common.log(mini.getIndices().toString());
     }
 
     private String[] trim(String[] values) {

@@ -111,6 +111,14 @@ public final class NBTOutputStream implements Closeable {
             writeStringTagPayload((StringTag) tag);
             break;
 
+        case NBTConstants.TYPE_INT_ARRAY:
+            writeIntArrayTagPayload((IntArrayTag) tag);
+            break;
+
+        case NBTConstants.TYPE_LONG_ARRAY:
+            writeLongArrayTagPayload((LongArrayTag) tag);
+            break;
+
         case NBTConstants.TYPE_LIST:
             writeListTagPayload((ListTag<?>) tag);
             break;
@@ -142,6 +150,22 @@ public final class NBTOutputStream implements Closeable {
         byte[] bytes = tag.getValue();
         os.writeInt(bytes.length);
         os.write(bytes);
+    }
+
+    /** Writes a {@code TAG_Int_Array} tag. */
+    private void writeIntArrayTagPayload(IntArrayTag tag) throws IOException {
+        int[] ints = tag.getValue();
+        os.writeInt(ints.length);
+        for (int value : ints)
+            os.writeInt(value);
+    }
+
+    /** Writes a {@code TAG_Long_Array} tag. */
+    private void writeLongArrayTagPayload(LongArrayTag tag) throws IOException {
+        long[] longs = tag.getValue();
+        os.writeInt(longs.length);
+        for (long value : longs)
+            os.writeLong(value);
     }
 
     /**

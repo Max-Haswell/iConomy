@@ -41,23 +41,46 @@ public class Database {
         )
             return;
         
-        if(Common.matches(type, "mysql", "mysqldb"))
-            driver = "com.mysql.jdbc.Driver";
-        
-        if(Common.matches(type, "h2", "h2db", "h2sql"))
-            driver = "org.h2.Driver";
-        
-        if(Common.matches(type, "postgresql", "postgre", "postgredb"))
-            driver = "org.postgresql.Driver";
-        
-        if(Common.matches(type, "sqlite", "sqlite2", "sqlite3", "sqlitedb"))
-            driver = "org.sqlite.JDBC";
-
-        if(driver == null)
+        String[] candidates = driverClasses(type);
+        if(candidates.length == 0)
             return;
 
-        if(!DbUtils.loadDriver(driver))
-            throw new MissingDriver("Please make sure the " + type + " driver library jar exists.");
+        driver = candidates[0];
+
+        if(!loadDriverFor(type))
+            throw new MissingDriver("JDBC-драйвер для " + type
+                    + " не найден. Драйверы H2/SQLite/MySQL/PostgreSQL упакованы в JAR iConomy;"
+                    + " проверьте целостность файла плагина.");
+    }
+
+    /**
+     * Имена классов JDBC-драйверов для указанного типа БД.
+     * Connector/J 8 называет драйвер {@code com.mysql.cj.jdbc.Driver},
+     * но старые конфигурации и сторонний код используют {@code com.mysql.jdbc.Driver}.
+     */
+    public static String[] driverClasses(String type) {
+        if(Common.matches(type, "mysql", "mysqldb"))
+            return new String[] { "com.mysql.cj.jdbc.Driver", "com.mysql.jdbc.Driver" };
+
+        if(Common.matches(type, "h2", "h2db", "h2sql"))
+            return new String[] { "org.h2.Driver" };
+
+        if(Common.matches(type, "postgresql", "postgre", "postgredb"))
+            return new String[] { "org.postgresql.Driver" };
+
+        if(Common.matches(type, "sqlite", "sqlite2", "sqlite3", "sqlitedb"))
+            return new String[] { "org.sqlite.JDBC" };
+
+        return new String[0];
+    }
+
+    /** Регистрирует первый доступный драйвер для типа БД. */
+    public static boolean loadDriverFor(String type) {
+        for(String className : driverClasses(type))
+            if(DbUtils.loadDriver(className))
+                return true;
+
+        return false;
     }
 
     public Connection getConnection() throws SQLException {

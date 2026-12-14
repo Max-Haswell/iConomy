@@ -99,6 +99,29 @@ jobs:
             echo "::error::версия в plugin.yml не совпадает с ${V}"; cat /tmp/plugin.yml; exit 1;
           }
 
+          # HaswellCore не подтягивает библиотеки: драйверы должны быть внутри JAR.
+          for entry in \
+              "org/h2/Driver.class" \
+              "org/sqlite/JDBC.class" \
+              "com/mysql/cj/jdbc/Driver.class" \
+              "org/postgresql/Driver.class" \
+              "com/iCo/util/nbt/IntArrayTag.class"; do
+            grep -q "${entry}" /tmp/jar.list || {
+              echo "::error::в JAR отсутствует ${entry}"; exit 1;
+            }
+          done
+          if grep -q 'com/iCo/util/wget.class' /tmp/jar.list; then
+            echo "::error::в JAR остался сетевой загрузчик wget"; exit 1
+          fi
+          echo "Драйверы JDBC и NBT 1.7.10 внутри JAR: OK" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: NBT round-trip (Forge player data)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/nbt-test
+          javac -encoding UTF-8 -cp target/classes -d /tmp/nbt-test tools/NBTSelfTest.java
+          java -cp target/classes:/tmp/nbt-test NBTSelfTest
+
       - name: Generate release notes
         env:
           V: ${{ steps.version.outputs.version }}

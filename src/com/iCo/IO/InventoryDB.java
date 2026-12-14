@@ -2,8 +2,10 @@ package com.iCo.IO;
 
 import com.iCo.Constants;
 import com.iCo.iConomy;
+import com.iCo.util.Common;
 import com.iCo.util.nbt.ByteTag;
 import com.iCo.util.nbt.CompoundTag;
+import com.iCo.util.nbt.IntTag;
 import com.iCo.util.nbt.ListTag;
 import com.iCo.util.nbt.NBTInputStream;
 import com.iCo.util.nbt.NBTOutputStream;
@@ -14,17 +16,30 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.logging.Level;
+import java.util.Map;
 
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Controls inventory for monetary use.
+ * Controls inventory for monetary use (InventoryDB / «физические деньги»).
+ *
+ * <p><b>Совместимость с HaswellCore (CraftBukkit + Forge, 1.7.10).</b>
+ * Исходная реализация пересобирала {@code Inventory} из четырёх полей
+ * ({@code Count/Slot/Damage/id}) и перезаписывала {@code players/*.dat}
+ * напрямую. На Forge-сервере это безвозвратно удаляло NBT предметов (чары,
+ * названия, лор, данные модов) и все неизвестные теги файла игрока; слоты брони
+ * 100..103 вызывали {@code ArrayIndexOutOfBoundsException}, а теги
+ * {@code TAG_Int_Array} вообще не читались вендорной NBT-библиотекой.</p>
+ *
+ * <p>Теперь офлайн-баланс меняется точечно: все сторонние теги файла и
+ * CompoundTag каждого предмета сохраняются без изменений, заменяются только
+ * записи валюты. Запись идёт через временный файл + backup + rename, чтобы
+ * сбой/выключение сервера не оставил битый {@code .dat}.</p>
  *
  * @author SpaceManiac
  * @author Nijikokun
@@ -32,16 +47,34 @@ import org.bukkit.inventory.ItemStack;
  */
 public class InventoryDB {
 
-    private File dataDir;
+    /** Слоты 0..35 — основной инвентарь; 100..103 — броня, её не трогаем. */
+    private static final int MAIN_INVENTORY_SLOTS = 36;
+
+    private final File dataDir;
 
     public InventoryDB() {
-        dataDir = new File(iConomy.Server.getWorlds().get(0).getName(), "players");
+        // Раньше путь строился из getName() относительно CWD сервера и ломался
+        // на мирах с нестандартным именем/расположением. getWorldFolder()
+        // возвращает реальный каталог мира, который использует ядро.
+        dataDir = new File(iConomy.Server.getWorlds().get(0).getWorldFolder(), "players");
+    }
+
+    /** Имя счёта используется как имя файла — разрешаем только ник Minecraft. */
+    private File playerFile(String name) {
+        if (name == null || !name.matches("[A-Za-z0-9_]{1,16}"))
+            return null;
+
+        return new File(dataDir, name + ".dat");
     }
 
     public List<String> getAllPlayers() {
         ArrayList<String> result = new ArrayList<String>();
+        String[] files = dataDir.list();
 
-        for (String file : dataDir.list())
+        if (files == null)
+            return result;
+
+        for (String file : files)
             if (file.endsWith(".dat"))
                 result.add(file.substring(0, file.length() - 4));
 
@@ -49,113 +82,261 @@ public class InventoryDB {
     }
 
     public boolean dataExists(String name) {
-        return new File(dataDir, name + ".dat").exists();
+        File file = playerFile(name);
+        return file != null && file.isFile();
     }
 
     public void setBalance(String name, double balance) {
-        if (iConomy.Server.getPlayer(name) != null && iConomy.Server.getPlayer(name).isOnline()) {
+        Player player = iConomy.Server.getPlayer(name);
 
-            ItemStack[] stacks = iConomy.Server.getPlayer(name).getInventory().getContents().clone();
-            setBalance(stacks, balance);
+        if (player != null && player.isOnline()) {
+            ItemStack[] stacks = player.getInventory().getContents().clone();
 
-            iConomy.Server.getPlayer(name).getInventory().setContents(stacks);
-            iConomy.Server.getPlayer(name).updateInventory();
+            try {
+                setBalance(stacks, balance);
+            } catch (RuntimeException ex) {
+                Common.warn("[iCo/InvDB] не удалось разместить баланс " + balance
+                        + " в инвентаре " + name + ": " + ex.getMessage());
+                return;
+            }
+
+            player.getInventory().setContents(stacks);
+            player.updateInventory();
             return;
         }
 
-        if (!dataExists(name))
+        File file = playerFile(name);
+        if (file == null || !file.isFile())
             return;
 
-        ItemStack[] stacks = readInventory(name);
-        if (stacks != null) {
-            setBalance(stacks, balance);
-            writeInventory(name, stacks);
-        }
-        
+        CompoundTag root = readRoot(file, name);
+        if (root != null)
+            writeBalance(file, name, root, balance);
     }
 
     public double getBalance(String name) {
-        if (iConomy.Server.getPlayer(name) != null && iConomy.Server.getPlayer(name).isOnline()) {
-            return getBalance(iConomy.Server.getPlayer(name).getInventory().getContents());
-        } else {
-            ItemStack[] stacks = readInventory(name);
-            if (stacks != null) {
-                return getBalance(stacks);
-            } else {
-                return Constants.Nodes.Balance.getDouble();
-            }
-        }
+        Player player = iConomy.Server.getPlayer(name);
+
+        if (player != null && player.isOnline())
+            return getBalance(player.getInventory().getContents());
+
+        File file = playerFile(name);
+        if (file == null || !file.isFile())
+            return Constants.Nodes.Balance.getDouble();
+
+        CompoundTag root = readRoot(file, name);
+        return root == null ? Constants.Nodes.Balance.getDouble() : nbtBalance(root);
     }
 
-    private ItemStack[] readInventory(String name) {
+    // ---------------------------------------------------------------------
+    // Работа с NBT файла игрока
+    // ---------------------------------------------------------------------
+
+    private CompoundTag readRoot(File file, String name) {
+        NBTInputStream in = null;
+
         try {
-            NBTInputStream in = new NBTInputStream(new FileInputStream(new File(dataDir, name + ".dat")));
-            CompoundTag tag = (CompoundTag) in.readTag();
-            in.close();
+            in = new NBTInputStream(new FileInputStream(file));
+            Tag root = in.readTag();
 
-            ListTag inventory = (ListTag) tag.getValue().get("Inventory");
-
-            ItemStack[] stacks = new ItemStack[40];
-            for (int i = 0; i < inventory.getValue().size(); ++i) {
-                CompoundTag item = (CompoundTag) inventory.getValue().get(i);
-                byte count = ((ByteTag) item.getValue().get("Count")).getValue();
-                byte slot = ((ByteTag) item.getValue().get("Slot")).getValue();
-                short damage = ((ShortTag) item.getValue().get("Damage")).getValue();
-                short id = ((ShortTag) item.getValue().get("id")).getValue();
-
-                stacks[slot] = new ItemStack(id, count, damage);
+            if (!(root instanceof CompoundTag)) {
+                Common.warn("[iCo/InvDB] " + file + ": корневой тег не TAG_Compound");
+                return null;
             }
-            return stacks;
-        } catch (IOException ex) {
-            iConomy.Server.getLogger().log(Level.WARNING, "[iCo/InvDB] error reading inventory {0}: {1}", new Object[]{name, ex.getMessage()});
+
+            return (CompoundTag) root;
+        } catch (Exception ex) {
+            // Не перезаписываем файл, который не смогли прочитать: это данные
+            // Forge/модов, а не ошибка баланса.
+            Common.warn("[iCo/InvDB] не удалось прочитать данные игрока " + name + ": " + ex);
             return null;
+        } finally {
+            if (in != null)
+                try { in.close(); } catch (IOException ignored) { }
         }
     }
 
-    private void writeInventory(String name, ItemStack[] stacks) {
-        try {
-            NBTInputStream in = new NBTInputStream(new FileInputStream(new File(dataDir, name + ".dat")));
-            CompoundTag tag = (CompoundTag) in.readTag();
-            in.close();
+    private double nbtBalance(CompoundTag root) {
+        Tag inventory = root.getValue().get("Inventory");
+        if (!(inventory instanceof ListTag))
+            return Constants.Nodes.Balance.getDouble();
 
-            ArrayList tagList = new ArrayList<Tag>();
+        int major = Constants.Nodes.DatabaseMajorItem.getInteger();
+        int minor = Constants.Nodes.DatabaseMinorItem.getInteger();
+        double balance = 0.0;
 
-            for (int i = 0; i < stacks.length; ++i) {
-                if (stacks[i] == null) continue;
+        for (Object entry : ((ListTag) inventory).getValue()) {
+            if (!(entry instanceof CompoundTag))
+                continue;
 
-                ByteTag count = new ByteTag("Count", (byte) stacks[i].getAmount());
-                ByteTag slot = new ByteTag("Slot", (byte) i);
-                ShortTag damage = new ShortTag("Damage", stacks[i].getDurability());
-                ShortTag id = new ShortTag("id", (short) stacks[i].getTypeId());
+            CompoundTag item = (CompoundTag) entry;
+            int id = itemId(item);
+            int count = itemCount(item);
 
-                HashMap<String, Tag> tagMap = new HashMap<String, Tag>();
-                tagMap.put("Count", count);
-                tagMap.put("Slot", slot);
-                tagMap.put("Damage", damage);
-                tagMap.put("id", id);
+            if (id == major)
+                balance += count;
+            else if (id == minor)
+                balance += count * 0.01;
+        }
 
-                tagList.add(new CompoundTag("", tagMap));
+        return balance;
+    }
+
+    private void writeBalance(File file, String name, CompoundTag root, double balance) {
+        int major = Constants.Nodes.DatabaseMajorItem.getInteger();
+        int minor = Constants.Nodes.DatabaseMinorItem.getInteger();
+
+        ListTag inventory = null;
+        Tag inventoryTag = root.getValue().get("Inventory");
+        if (inventoryTag instanceof ListTag)
+            inventory = (ListTag) inventoryTag;
+
+        List<CompoundTag> items = new ArrayList<CompoundTag>();
+        boolean[] occupied = new boolean[MAIN_INVENTORY_SLOTS];
+
+        if (inventory != null) {
+            for (Object entry : inventory.getValue()) {
+                if (!(entry instanceof CompoundTag))
+                    continue;
+
+                CompoundTag item = (CompoundTag) entry;
+                int id = itemId(item);
+
+                // Старую валюту убираем; ВСЁ остальное (включая вложенный tag
+                // с чарами/лором/данными модов и слоты брони) оставляем как есть.
+                if (id == major || id == minor)
+                    continue;
+
+                items.add(item);
+
+                int slot = itemSlot(item);
+                if (slot >= 0 && slot < occupied.length)
+                    occupied[slot] = true;
+            }
+        }
+
+        double remaining = balance;
+        for (int slot = 0; slot < occupied.length && remaining > 0.0000001; slot++) {
+            if (occupied[slot])
+                continue;
+
+            int id, count;
+            if (remaining >= 1.0) {
+                id = major;
+                count = Math.min((int) remaining, maxStack(major));
+            } else {
+                id = minor;
+                count = Math.min((int) Math.round(remaining * 100.0), maxStack(minor));
             }
 
-            ListTag inventory = new ListTag("Inventory", CompoundTag.class, tagList);
+            if (count <= 0)
+                break;
 
-            HashMap<String, Tag> tagCompound = new HashMap<String, Tag>(tag.getValue());
-            tagCompound.put("Inventory", inventory);
-            tag = new CompoundTag("Player", tagCompound);
+            items.add(currencyItem(slot, id, count));
+            remaining -= (id == major) ? count : count * 0.01;
+        }
 
-            NBTOutputStream out = new NBTOutputStream(new FileOutputStream(new File(dataDir, name + ".dat")));
-            out.writeTag(tag);
-            out.close();
-        } catch (IOException ex) {
-            iConomy.Server.getLogger().log(Level.WARNING, "[iCo/InvDB] error writing inventory {0}: {1}", new Object[]{name, ex.getMessage()});
+        if (remaining > 0.0000001) {
+            Common.warn("[iCo/InvDB] в инвентаре " + name + " нет места для баланса "
+                    + balance + "; файл не изменён");
+            return;
+        }
+
+        // Сохраняем имя корневого тега и все остальные корневые теги
+        // (ForgeData, модовые данные, EnderItems, Attributes и т.д.).
+        Map<String, Tag> values = new HashMap<String, Tag>(root.getValue());
+        values.put("Inventory", new ListTag("Inventory", CompoundTag.class, items));
+        writeRootAtomically(file, name, new CompoundTag(root.getName(), values));
+    }
+
+    private void writeRootAtomically(File file, String name, CompoundTag root) {
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        File backup = new File(file.getParentFile(), file.getName() + ".bak");
+        NBTOutputStream out = null;
+
+        try {
+            out = new NBTOutputStream(new FileOutputStream(tmp));
+            out.writeTag(root);
+            out.close(); // закрываем GZIP до rename, иначе файл недофинализирован
+            out = null;
+
+            if (backup.exists() && !backup.delete())
+                Common.warn("[iCo/InvDB] не удалось удалить старый backup: " + backup);
+
+            if (file.exists() && !file.renameTo(backup)) {
+                Common.warn("[iCo/InvDB] не удалось создать резервную копию " + file
+                        + "; запись отменена");
+                return;
+            }
+
+            if (!tmp.renameTo(file)) {
+                if (backup.exists())
+                    backup.renameTo(file);
+                Common.warn("[iCo/InvDB] не удалось записать " + file
+                        + "; исходный файл восстановлен из backup");
+                return;
+            }
+
+            backup.delete();
+        } catch (Exception ex) {
+            Common.warn("[iCo/InvDB] ошибка записи данных игрока " + name + ": " + ex);
+        } finally {
+            if (out != null)
+                try { out.close(); } catch (IOException ignored) { }
+            if (tmp.exists())
+                tmp.delete();
         }
     }
+
+    private CompoundTag currencyItem(int slot, int id, int count) {
+        Map<String, Tag> values = new HashMap<String, Tag>();
+        values.put("Count", new ByteTag("Count", (byte) count));
+        values.put("Slot", new ByteTag("Slot", (byte) slot));
+        values.put("Damage", new ShortTag("Damage", (short) 0));
+        values.put("id", new ShortTag("id", (short) id));
+        return new CompoundTag("", values);
+    }
+
+    private int itemId(CompoundTag item) {
+        Tag id = item.getValue().get("id");
+        if (id instanceof ShortTag)
+            return ((ShortTag) id).getValue() & 0xFFFF;
+        if (id instanceof IntTag)
+            return ((IntTag) id).getValue();
+        return -1;
+    }
+
+    private int itemCount(CompoundTag item) {
+        Tag count = item.getValue().get("Count");
+        if (count instanceof ByteTag)
+            return ((ByteTag) count).getValue() & 0xFF;
+        if (count instanceof IntTag)
+            return ((IntTag) count).getValue();
+        return 0;
+    }
+
+    private int itemSlot(CompoundTag item) {
+        Tag slot = item.getValue().get("Slot");
+        if (slot instanceof ByteTag)
+            return ((ByteTag) slot).getValue() & 0xFF;
+        if (slot instanceof IntTag)
+            return ((IntTag) slot).getValue();
+        return -1;
+    }
+
+    private int maxStack(int id) {
+        Material material = Material.getMaterial(id);
+        return material == null ? 64 : material.getMaxStackSize();
+    }
+
+    // ---------------------------------------------------------------------
+    // Онлайн-инвентарь (стандартный Bukkit API)
+    // ---------------------------------------------------------------------
 
     private void setBalance(ItemStack[] contents, double balance) {
         int major = Constants.Nodes.DatabaseMajorItem.getInteger();
         int minor = Constants.Nodes.DatabaseMinorItem.getInteger();
 
-        // Remove all existing items
         for (int i = 0; i < contents.length; ++i) {
             ItemStack item = contents[i];
 
@@ -164,36 +345,26 @@ public class InventoryDB {
                     contents[i] = null;
         }
 
-        // Re-add balance to inventory
         for (int i = 0; i < contents.length; ++i) {
-            if (contents[i] == null) {
-                if (balance >= 1) {
-                    int add = (int) balance;
+            if (contents[i] != null)
+                continue;
 
-                    if (add > Material.getMaterial(major).getMaxStackSize())
-                        add = Material.getMaterial(major).getMaxStackSize();
-
-                    contents[i] = new ItemStack(major, add);
-                    balance -= add;
-                } else if (balance >= 0.01) {
-                    int add = (int) (roundTwoDecimals(balance) * 100);
-
-                    if (add > Material.getMaterial(minor).getMaxStackSize())
-                        add = Material.getMaterial(minor).getMaxStackSize();
-
-                    contents[i] = new ItemStack(minor, add);
-                    balance -= 0.01 * add;
-                } else {
-                    balance = 0;
-                    break;
-                }
+            if (balance >= 1.0) {
+                int add = Math.min((int) balance, maxStack(major));
+                contents[i] = new ItemStack(major, add);
+                balance -= add;
+            } else if (balance >= 0.01) {
+                int add = Math.min((int) Math.round(balance * 100.0), maxStack(minor));
+                contents[i] = new ItemStack(minor, add);
+                balance -= 0.01 * add;
+            } else {
+                balance = 0;
+                break;
             }
         }
 
-        // Make sure nothing is left.
-        if (balance > 0) {
+        if (balance > 0)
             throw new RuntimeException("Unable to set balance, inventory is overfull");
-        }
     }
 
     private double getBalance(ItemStack[] contents) {
@@ -209,10 +380,5 @@ public class InventoryDB {
                     balance += 0.01 * item.getAmount();
 
         return balance;
-    }
-
-    private double roundTwoDecimals(double d) {
-        DecimalFormat twoDForm = new DecimalFormat("#.##");
-        return Double.valueOf(twoDForm.format(d));
     }
 }

@@ -133,12 +133,12 @@ public class Queried {
                 String t = Constants.Nodes.DatabaseTable.toString();
                 accounts = run.query(c, "SELECT username FROM " + t, returnList);
             } catch (SQLException ex) {
-                System.out.println("[iCo] Error issueing SQL query: " + ex);
+                Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
                 DbUtils.close(c);
             }
         } catch (SQLException ex) {
-            System.out.println("[iCo] Database Error: " + ex);
+            Common.warn("[iCo] Database Error: " + ex);
         }
 
         return accounts;
@@ -168,12 +168,12 @@ public class Queried {
                     String t = Constants.Nodes.DatabaseTable.toString();
                     total = run.query(c, "SELECT username FROM " + t + " WHERE status <> 1 ORDER BY balance DESC LIMIT " + amount, returnList);
                 } catch (SQLException ex) {
-                    System.out.println("[iCo] Error issueing SQL query: " + ex);
+                    Common.warn("[iCo] Error issueing SQL query: " + ex);
                 } finally {
                     DbUtils.close(c);
                 }
             } catch (SQLException ex) {
-                System.out.println("[iCo] Database Error: " + ex);
+                Common.warn("[iCo] Database Error: " + ex);
             }
         }
 
@@ -192,10 +192,11 @@ public class Queried {
             if(amount > accounts.size())
                 amount = accounts.size();
                 
-            for (int i = 0; i < amount; i++) {
-                if(accounts.get(i).getStatus() == 1) {
-                    i--; continue;
-                }
+            // Раньше скрытый счёт делал i-- и вечный цикл на главном потоке
+            // сервера: /money top навсегда замораживал HaswellCore.
+            for (int i = 0; i < accounts.size() && finals.size() < amount; i++) {
+                if(accounts.get(i).getStatus() == 1)
+                    continue;
 
                 finals.add(accounts.get(i));
             }
@@ -240,12 +241,12 @@ public class Queried {
                 if(amount > 0)
                     created = true;
             } catch (SQLException ex) {
-                System.out.println("[iCo] Error issueing SQL query: " + ex);
+                Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
                 DbUtils.close(c);
             }
         } catch (SQLException ex) {
-            System.out.println("[iCo] Database Error: " + ex);
+            Common.warn("[iCo] Database Error: " + ex);
         }
 
         return false;
@@ -276,12 +277,12 @@ public class Queried {
                 if(amount > 0)
                     removed = true;
             } catch (SQLException ex) {
-                System.out.println("[iCo] Error issueing SQL query: " + ex);
+                Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
                 DbUtils.close(c);
             }
         } catch (SQLException ex) {
-            System.out.println("[iCo] Database Error: " + ex);
+            Common.warn("[iCo] Database Error: " + ex);
         }
 
         return removed;
@@ -310,12 +311,12 @@ public class Queried {
                 String t = Constants.Nodes.DatabaseTable.toString();
                 exists = run.query(c, "SELECT id FROM " + t + " WHERE username=?", returnBoolean, name.toLowerCase());
             } catch (SQLException ex) {
-                System.out.println("[iCo] Error issueing SQL query: " + ex);
+                Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
                 DbUtils.close(c);
             }
         } catch (SQLException ex) {
-            System.out.println("[iCo] Database Error: " + ex);
+            Common.warn("[iCo] Database Error: " + ex);
         }
 
         return exists;
@@ -350,12 +351,12 @@ public class Queried {
                 String t = Constants.Nodes.DatabaseTable.toString();
                 balance = run.query(c, "SELECT balance FROM " + t + " WHERE username=?", returnBalance, name.toLowerCase());
             } catch (SQLException ex) {
-                System.out.println("[iCo] Error issueing SQL query: " + ex);
+                Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
                 DbUtils.close(c);
             }
         } catch (SQLException ex) {
-            System.out.println("[iCo] Database Error: " + ex);
+            Common.warn("[iCo] Database Error: " + ex);
         }
 
         return balance;
@@ -439,12 +440,12 @@ public class Queried {
                 String t = Constants.Nodes.DatabaseTable.toString();
                 int update = run.update(c, "UPDATE " + t + " SET balance=? WHERE username=?", balance, name.toLowerCase());
             } catch (SQLException ex) {
-                System.out.println("[iCo] Error issueing SQL query: " + ex);
+                Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
                 DbUtils.close(c);
             }
         } catch (SQLException ex) {
-            System.out.println("[iCo] Database Error: " + ex);
+            Common.warn("[iCo] Database Error: " + ex);
         }
     }
 
@@ -518,12 +519,12 @@ public class Queried {
                         try{
                             run.batch(c, query, parameters);
                         } catch (SQLException ex) {
-                            System.out.println("[iCo] Error with batching: " + ex);
+                            Common.warn("[iCo] Error with batching: " + ex);
                         } finally {
                             DbUtils.close(c);
                         }
                     } catch (SQLException ex) {
-                        System.out.println("[iCo] Database Error: " + ex);
+                        Common.warn("[iCo] Database Error: " + ex);
                     }
                 }
             });
@@ -531,7 +532,9 @@ public class Queried {
     
     public static void purgeDatabase() {
         if(useMiniDB() || useInventoryDB() || useOrbDB()) {
-            for(String index: database.getIndices().keySet())
+            // getIndices() возвращает живую карту: удаление при обходе keySet()
+            // бросало ConcurrentModificationException на MiniDB (бэкенд по умолчанию).
+            for(String index: new ArrayList<String>(database.getIndices().keySet()))
                 if(database.getArguments(index).getDouble("balance") == Constants.Nodes.Balance.getDouble())
                     database.removeIndex(index);
             
@@ -560,12 +563,12 @@ public class Queried {
                         String t = Constants.Nodes.DatabaseTable.toString();
                         Integer amount = run.update(c, "DELETE FROM " + t + " WHERE balance=?", Constants.Nodes.Balance.getDouble());
                     } catch (SQLException ex) {
-                        System.out.println("[iCo] Error issueing SQL query: " + ex);
+                        Common.warn("[iCo] Error issueing SQL query: " + ex);
                     } finally {
                         DbUtils.close(c);
                     }
                 } catch (SQLException ex) {
-                    System.out.println("[iCo] Database Error: " + ex);
+                    Common.warn("[iCo] Database Error: " + ex);
                 }
             }
         });
@@ -573,7 +576,7 @@ public class Queried {
 
     static void emptyDatabase() {
         if(useMiniDB() || useInventoryDB() || useOrbDB()) {
-            for(String index: database.getIndices().keySet())
+            for(String index: new ArrayList<String>(database.getIndices().keySet()))
                 database.removeIndex(index);
 
             database.update();
@@ -600,12 +603,12 @@ public class Queried {
                         String t = Constants.Nodes.DatabaseTable.toString();
                         Integer amount = run.update(c, "TRUNCATE TABLE " + t);
                     } catch (SQLException ex) {
-                        System.out.println("[iCo] Error issueing SQL query: " + ex);
+                        Common.warn("[iCo] Error issueing SQL query: " + ex);
                     } finally {
                         DbUtils.close(c);
                     }
                 } catch (SQLException ex) {
-                    System.out.println("[iCo] Database Error: " + ex);
+                    Common.warn("[iCo] Database Error: " + ex);
                 }
             }
         });
@@ -634,12 +637,12 @@ public class Queried {
                 String t = Constants.Nodes.DatabaseTable.toString();
                 status = run.query(c, "SELECT status FROM " + t + " WHERE username=?", returnStatus, name.toLowerCase());
             } catch (SQLException ex) {
-                System.out.println("[iCo] Error issueing SQL query: " + ex);
+                Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
                 DbUtils.close(c);
             }
         } catch (SQLException ex) {
-            System.out.println("[iCo] Database Error: " + ex);
+            Common.warn("[iCo] Database Error: " + ex);
         }
 
         return status;
@@ -673,18 +676,20 @@ public class Queried {
                 String t = Constants.Nodes.DatabaseTable.toString();
                 int update = run.update(c, "UPDATE " + t + " SET status=? WHERE username=?", status, name.toLowerCase());
             } catch (SQLException ex) {
-                System.out.println("[iCo] Error issueing SQL query: " + ex);
+                Common.warn("[iCo] Error issueing SQL query: " + ex);
             } finally {
                 DbUtils.close(c);
             }
         } catch (SQLException ex) {
-            System.out.println("[iCo] Database Error: " + ex);
+            Common.warn("[iCo] Database Error: " + ex);
         }
     }
 }
 
 class MoneyComparator implements Comparator<Account> {
     public int compare(Account a, Account b) {
-        return (int) (b.getHoldings().getBalance() - a.getHoldings().getBalance());
+        // Приведение разности double к int теряло дробную часть и делало
+        // разные балансы «равными», ломая контракт Comparator.
+        return Double.compare(b.getHoldings().getBalance(), a.getHoldings().getBalance());
     }
 }

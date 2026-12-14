@@ -22,16 +22,11 @@ public class Template {
     public void update(LinkedHashMap<String, String> nodes) throws IOException {
         if(!nodes.isEmpty()) {
             for(String node : nodes.keySet()) {
+                // Добавляем только отсутствующие узлы. Раньше любая правка
+                // администратора в top.* перезаписывалась при каждом старте ядра.
                 if(!this.tpl.contains(node)) {
-                    System.out.println(" Updating Template Node [" + node + "] due to missing node.");
+                    Common.log(" Updating Template Node [" + node + "] due to missing node.");
                     this.tpl.set(node, nodes.get(node));
-
-                    continue;
-                } else if (!this.tpl.getString(node).equals(nodes.get(node))) {
-                    System.out.println(" Updating Template Node [" + node + "] due to newer variables.");
-                    this.tpl.set(node, nodes.get(node));
-
-                    continue;
                 }
             }
 

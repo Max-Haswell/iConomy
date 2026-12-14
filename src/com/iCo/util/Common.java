@@ -18,6 +18,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.bukkit.entity.Player;
 
@@ -48,17 +50,13 @@ public class Common {
     }
 
     public static int plural(Integer amount) {
-        if(amount != 1 || amount != -1)
-            return 1;
-
-        return 0;
+        // Раньше здесь было `amount != 1 || amount != -1` — всегда true,
+        // поэтому единственное число никогда не выбиралось.
+        return (amount > 1 || amount < -1) ? 1 : 0;
     }
 
     public static int plural(Long amount) {
-        if(amount != 1 || amount != -1)
-            return 1;
-
-        return 0;
+        return (amount > 1 || amount < -1) ? 1 : 0;
     }
 
     public static String formatted(String amount, List<String> maj, List<String> min) {
@@ -181,7 +179,7 @@ public class Common {
                 while ((length = input.read(buf)) > 0)
                     output.write(buf, 0, length);
 
-                System.out.println("[iCo] Default setup file written: " + name);
+                Common.log("[iCo] Default setup file written: " + name);
             } catch (Exception e) {
             } finally {
                 try { if (input != null) input.close();
@@ -264,5 +262,27 @@ public class Common {
         }
 
         return Collections.emptyList();
+    }
+
+    /**
+     * Логгер плагина. HaswellCore/Forge перенаправляет stdout не так, как логгер
+     * Bukkit: сообщения через System.out теряются в server.log и не имеют уровня.
+     * До onEnable()/после onDisable() используется резервный логгер.
+     */
+    private static Logger logger() {
+        Logger logger = iConomy.log;
+        return logger != null ? logger : Logger.getLogger("iConomy");
+    }
+
+    public static void log(Object message) {
+        logger().info(String.valueOf(message));
+    }
+
+    public static void warn(Object message) {
+        logger().warning(String.valueOf(message));
+    }
+
+    public static void error(Object message, Throwable thrown) {
+        logger().log(Level.SEVERE, String.valueOf(message), thrown);
     }
 }

@@ -127,11 +127,32 @@ public final class NBTInputStream implements Closeable {
             is.readFully(bytes);
             return new StringTag(name, new String(bytes, NBTConstants.CHARSET));
 
+        case NBTConstants.TYPE_INT_ARRAY:
+            int intLength = is.readInt();
+            int[] ints = new int[intLength];
+            for (int i = 0; i < intLength; i++)
+                ints[i] = is.readInt();
+            return new IntArrayTag(name, ints);
+
+        case NBTConstants.TYPE_LONG_ARRAY:
+            int longLength = is.readInt();
+            long[] longs = new long[longLength];
+            for (int i = 0; i < longLength; i++)
+                longs[i] = is.readLong();
+            return new LongArrayTag(name, longs);
+
         case NBTConstants.TYPE_LIST:
             int childType = is.readByte();
             length = is.readInt();
 
-            Class<? extends Tag> clazz = NBTUtils.getTypeClass(childType);
+            Class<? extends Tag> clazz;
+            try {
+                clazz = NBTUtils.getTypeClass(childType);
+            } catch (IllegalArgumentException ex) {
+                // Неизвестный тип тега не должен вылетать unchecked-исключением
+                // из чтения файла игрока.
+                throw new IOException("Unknown NBT list type: " + childType, ex);
+            }
             List<Tag> tagList = new ArrayList<Tag>();
             for (int i = 0; i < length; i++) {
                 Tag tag = readTagPayload(childType, "", depth + 1);

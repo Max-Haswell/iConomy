@@ -2,18 +2,21 @@ package com.iCo;
 
 import java.io.File;
 import java.io.IOException;
+import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.logging.Logger;
 
-import com.nijikokun.bukkit.Permissions.Permissions;
-
-import com.iCo.Constants.Drivers;
 import com.iCo.command.Handler;
 import com.iCo.command.Parser;
 import com.iCo.command.exceptions.InvalidUsage;
 import com.iCo.handlers.*;
 import com.iCo.IO.Database;
-import com.iCo.IO.Database.Type;
 import com.iCo.IO.exceptions.MissingDriver;
 import com.iCo.listeners.players;
 import com.iCo.system.Account;
@@ -27,26 +30,15 @@ import com.iCo.util.Thrun;
 import com.iCo.util.org.apache.commons.dbutils.DbUtils;
 import com.iCo.util.org.apache.commons.dbutils.QueryRunner;
 import com.iCo.util.org.apache.commons.dbutils.ResultSetHandler;
-import com.iCo.util.wget;
-
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.SQLException;
-import java.text.DecimalFormat;
-import java.util.LinkedHashMap;
-import java.util.Timer;
 
 import org.bukkit.Server;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
-import org.bukkit.permissions.Permission;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
-
-import org.h2.jdbcx.JdbcConnectionPool;
+import org.bukkit.scheduler.BukkitTask;
 
 /**
  * iCo by Team iCo
@@ -74,43 +66,33 @@ public class iConomy extends JavaPlugin {
 
     private static Accounts Accounts = new Accounts();
     public Parser Commands = new Parser();
-    public Permissions Permissions;
-    private boolean testedPermissions = false;
 
     public static boolean TerminalSupport = true;
     public static File directory;
     public static Database Database;
     public static Server Server;
     public static Template Template;
-    public static Timer Interest;
-
-    private JdbcConnectionPool h2pool;
+    /** Начисление процентов идёт через планировщик Bukkit в главном потоке. */
+    public static BukkitTask InterestTask;
+    /** Логгер плагина: сообщения попадают в server.log ядра, а не в stdout. */
+    public static Logger log;
 
     public void onEnable() {
         final long startTime = System.nanoTime();
-        final long endTime;
+
+        // Логгер нужен до любой работы с конфигурацией и БД.
+        log = getLogger();
 
         try {
-            // Localize locale to prevent issues.
-            Locale.setDefault(Locale.US);
-
-            // Server & Terminal Support
             Server = getServer();
-
-            // Get general plugin information
             info = getDescription();
 
-            // Plugin directory setup
             directory = getDataFolder();
-            if(!directory.exists()) directory.mkdir();
+            if(!directory.exists() && !directory.mkdirs())
+                log.warning("Не удалось создать каталог плагина: " + directory);
 
-            // Extract Files
             Common.extract("Config.yml", "Template.yml");
-
-            // Setup Configuration
             Constants.load(new File(directory, "Config.yml"));
-
-            // Setup Template
             Template = new Template(directory.getPath(), "Template.yml");
 
             // Upgrade Template to 6.0.9b
@@ -121,28 +103,13 @@ public class iConomy extends JavaPlugin {
             try {
                 Template.update(nodes);
             } catch (IOException ex) {
-                System.out.println(ex.getMessage());
+                Common.warn("Не удалось обновить Template.yml: " + ex.getMessage());
             }
-            
-            // Check Drivers if needed
-            Type type = Database.getType(Constants.Nodes.DatabaseType.toString());
-            if(!(type.equals(Type.InventoryDB) || type.equals(Type.MiniDB))) {
-                Drivers driver = null;
-                
-                switch(type) {
-                    case H2DB: driver = Constants.Drivers.H2; break;
-                    case MySQL: driver = Constants.Drivers.MySQL; break;
-                    case SQLite: driver = Constants.Drivers.SQLite; break;
-                    case Postgre: driver = Constants.Drivers.Postgre; break;
-                }
 
-                if(driver != null)
-                    if(!(new File("lib", driver.getFilename()).exists())) {
-                        System.out.println("[iCo] Downloading " + driver.getFilename() + "...");
-                        wget.fetch(driver.getUrl(), driver.getFilename());
-                        System.out.println("[iCo] Finished Downloading.");
-                    }
-            }
+            // JDBC-драйверы упакованы в JAR. Раньше плагин качал их по HTTP
+            // с мёртвого mirror.nexua.org в ./lib, но PluginClassLoader ядра
+            // HaswellCore не добавляет ./lib в classpath, а само ядро библиотеки
+            // не скачивает. Сетевых загрузок при старте больше нет.
 
             // Setup Commands
             Commands.add("/money +name", new Money(this));
@@ -205,11 +172,9 @@ public class iConomy extends JavaPlugin {
                     Constants.Nodes.DatabasePassword.toString()
                 );
 
-                // Check to see if it's a binary database, if so, check the database existance
-                // If it doesn't exist, Create one.
                 if(Database.isSQL()) {
                     if(!Database.tableExists(Constants.Nodes.DatabaseTable.toString())) {
-                        String SQL = Common.resourceToString("SQL/Core/Create-Table-" + Database.getType().toString().toLowerCase() + ".sql");
+                        String SQL = Common.resourceToString("SQL/Core/Create-Table-" + Database.getType().toString().toLowerCase(Locale.US) + ".sql");
                         SQL = String.format(SQL, Constants.Nodes.DatabaseTable.getValue());
 
                         try {
@@ -219,88 +184,79 @@ public class iConomy extends JavaPlugin {
                             try{
                                 run.update(c, SQL);
                             } catch (SQLException ex) {
-                                System.out.println("[iCo] Error creating database: " + ex);
+                                Common.warn("[iCo] Ошибка создания таблицы: " + ex);
                             } finally {
                                 DbUtils.close(c);
                             }
                         } catch (SQLException ex) {
-                            System.out.println("[iCo] Database Error: " + ex);
+                            Common.warn("[iCo] Ошибка подключения к БД: " + ex);
                         }
                     }
                 } else {
                     this.onConversion();
                 }
             } catch (MissingDriver ex) {
-                System.out.println(ex.getMessage());
+                // Без БД плагин неработоспособен. Раньше исключение просто
+                // печаталось, а в лог всё равно писалось «Enabled».
+                Common.error("База данных недоступна: " + ex.getMessage(), ex);
+                Common.log("iConomy отключён: проверьте Config.yml и целостность JAR.");
+                getServer().getPluginManager().disablePlugin(this);
+                return;
             }
 
             getServer().getPluginManager().registerEvents(new players(), this);
-        } finally {
-          endTime = System.nanoTime();
+        } catch (RuntimeException ex) {
+            Common.error("Не удалось включить iConomy", ex);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
         }
 
-        // Setup Interest
+        // Проценты считаем задачей Bukkit в главном потоке сервера: java.util.Timer
+        // работал в фоновом потоке и обращался к Bukkit API, что на CraftBukkit
+        // (HaswellCore) небезопасно; к тому же не-demон Timer вешал stop сервера.
         if(Constants.Nodes.Interest.getBoolean()) {
-            Thrun.init(new Runnable() {
-                public void run() {
-                    long time = Constants.Nodes.InterestTime.getLong() * 1000L;
-
-                    Interest = new Timer();
-                    Interest.scheduleAtFixedRate(new Interest(getDataFolder().getPath()), time, time);
-                }
-            });
+            long seconds = Math.max(1L, Constants.Nodes.InterestTime.getLong());
+            long ticks = seconds * 20L;
+            InterestTask = getServer().getScheduler().runTaskTimer(
+                    this, new Interest(directory.getPath()), ticks, ticks);
         }
 
+        // Purge тоже трогает инвентари/опыт онлайн-игроков, поэтому выполняется
+        // синхронно в onEnable, а не в фоновом Thrun.
         if(Constants.Nodes.Purging.getBoolean()) {
-            Thrun.init(new Runnable() {
-                public void run() {
-                    Queried.purgeDatabase();
-                    System.out.println("[" + info.getName() + " - " + Constants.Nodes.CodeName.toString() + "] Purged accounts with default balance.");
-                }
-            });
+            Queried.purgeDatabase();
+            Common.log("[" + info.getName() + " - " + Constants.Nodes.CodeName + "] Purged accounts with default balance.");
         }
 
-        final long duration = endTime - startTime;
-
-        // Finish
-        System.out.println("[" + info.getName() + " - " + Constants.Nodes.CodeName.toString() + "] Enabled (" + Common.readableProfile(duration) + ")");
+        final long duration = System.nanoTime() - startTime;
+        Common.log("[" + info.getName() + " - " + Constants.Nodes.CodeName + "] Enabled (" + Common.readableProfile(duration) + ")");
     }
 
     public void onDisable() {
-        String name = info.getName();
-        System.out.println("[" + name + "] Closing general data...");
+        String name = (info != null) ? info.getName() : "iConomy";
+        Common.log("[" + name + "] Closing general data...");
 
-        // Start Time Logging
         final long startTime = System.nanoTime();
-        final long endTime;
 
-        // Disable Startup information to prevent
-        // duplicate information on /reload
-        try {
-            info = null;
-            Server = null;
-            manager = null;
-            Accounts = null;
-            Commands = null;
-            Database = null;
-            Template = null;
-
-            if(Interest != null) {
-                Interest.cancel();
-                Interest.purge();
-                Interest = null;
-            }
-            
-            TerminalSupport = false;
-        } finally {
-          endTime = System.nanoTime();
+        // Сначала гасим фоновую работу, пока статические поля ещё доступны.
+        if(InterestTask != null) {
+            InterestTask.cancel();
+            InterestTask = null;
         }
+        Thrun.shutdown();
 
-        // Finish duration
-        final long duration = endTime - startTime;
+        info = null;
+        Server = null;
+        manager = null;
+        Accounts = null;
+        Commands = null;
+        Database = null;
+        Template = null;
+        TerminalSupport = false;
+        // log оставляем: фоновые потоки могут ещё дописать сообщение.
 
-        // Output finished & time.
-        System.out.println("[" + name + "] Disabled. (" + Common.readableProfile(duration) + ")");
+        final long duration = System.nanoTime() - startTime;
+        Common.log("[" + name + "] Disabled. (" + Common.readableProfile(duration) + ")");
     }
 
     public boolean onConversion() {
@@ -318,21 +274,14 @@ public class iConomy extends JavaPlugin {
                 if(!Common.matches(from, "h2", "h2db", "h2sql", "mysql", "mysqldb"))
                     return;
 
-                String driver = "", dsn = "";
-
                 if(Common.matches(from, "sqlite", "h2", "h2sql", "h2db")) {
-                    driver = "org.h2.Driver";
-                    dsn = "jdbc:h2:" + directory + File.separator + table + ";AUTO_RECONNECT=TRUE";
                     username = "sa";
                     password = "sa";
-                } else if (Common.matches(from, "mysql", "mysqldb")) {
-                    driver = "com.mysql.jdbc.Driver";
-                    dsn = url + "/" + table;
                 }
 
-                if(!DbUtils.loadDriver(driver)) {
-                    System.out.println("Please make sure the " + from + " driver library jar exists.");
-
+                // Драйвер уже в JAR; имя класса резолвится по типу БД.
+                if(!Database.loadDriverFor(from)) {
+                    Common.warn("JDBC-драйвер для " + from + " не найден в JAR iConomy.");
                     return;
                 }
 
@@ -343,7 +292,7 @@ public class iConomy extends JavaPlugin {
                     DriverManager.getConnection(url) :
                     DriverManager.getConnection(url, username, password);
                 } catch (SQLException ex) {
-                    System.out.println(ex);
+                    Common.log(ex);
                     return;
                 }
 
@@ -374,15 +323,15 @@ public class iConomy extends JavaPlugin {
                             }
                         });
                     } catch (SQLException ex) {
-                        System.out.println("[iCo] Error issueing SQL query: " + ex);
+                        Common.warn("[iCo] Error issueing SQL query: " + ex);
                     } finally {
                         DbUtils.close(old);
                     }
                 } catch (SQLException ex) {
-                    System.out.println("[iCo] Database Error: " + ex);
+                    Common.warn("[iCo] Database Error: " + ex);
                 }
 
-                System.out.println("[iCo] Conversion complete. Please update your configuration, change convert to false!");
+                Common.log("[iCo] Conversion complete. Please update your configuration, change convert to false!");
             }
         });
 
@@ -415,55 +364,29 @@ public class iConomy extends JavaPlugin {
         }
     }
 
+    /**
+     * Проверка прав через Bukkit SuperPerms — единственный мост, который
+     * предоставляют PermissionsEx и само ядро. Прямая зависимость от древнего
+     * плагина Permissions 2.7.4 (com.nijikokun.*) убрана: на HaswellCore его нет,
+     * а ссылка на отсутствующий класс создавала риск NoClassDefFoundError.
+     */
     public boolean hasPermissions(CommandSender sender, String command) {
-        if(sender instanceof Player) {
-            Player player = (Player)sender;
+        if(!(sender instanceof Player))
+            return true;
 
-            if(player == null) {
-                System.out.println("[iCo] Cannot execute command with false player");
-                return false;
-            }
+        if(!Commands.hasPermission(command))
+            return true;
 
-            if(Commands.hasPermission(command)) {
-                String node = Commands.getPermission(command);
+        String node = Commands.getPermission(command);
+        if(node == null)
+            return true;
 
-                if(node == null)
-                    return true;
-
-                if(this.Permissions == null)
-                    if(!this.testedPermissions) {
-                        Plugin Perms = Server.getPluginManager().getPlugin("Permissions");
-                        
-                        if (Perms != null) {
-                            if (Perms.isEnabled()) {
-                                this.Permissions = ((Permissions)Perms);
-                                System.out.println("[iCo] hooked into Permissions.");
-                            }
-                        }
-
-                        this.testedPermissions = true;
-                    }
-                
-                if(this.Permissions != null) {
-                    if(Permissions.Security.permission(player, node) || Permissions.Security.permission(player, node.toLowerCase()))
-                        return true;
-
-                    return false;
-                } else {
-                    try {
-                        Permission perm = new Permission(node);
-                        if(player.hasPermission(perm) || player.hasPermission(node) || player.hasPermission(node.toLowerCase()))
-                            return true;
-
-                        return false;
-                    } catch(Exception e) {
-                        return player.isOp();
-                    }
-                }
-            }
+        Player player = (Player) sender;
+        try {
+            return player.hasPermission(node) || player.hasPermission(node.toLowerCase(Locale.US));
+        } catch (RuntimeException ex) {
+            return player.isOp();
         }
-
-        return true;
     }
 
     /**
@@ -487,7 +410,7 @@ public class iConomy extends JavaPlugin {
      * @return String
      */
     public static String format(double amount) {
-        DecimalFormat formatter = new DecimalFormat("#,##0.00");
+        DecimalFormat formatter = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.US));
         String formatted = formatter.format(amount);
 
         if (formatted.endsWith(".")) {

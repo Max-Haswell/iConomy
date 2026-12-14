@@ -9,34 +9,6 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 
 public class Constants {
-    public static enum Drivers {
-        H2("http://mirror.nexua.org/Dependencies/h2.jar", "h2.jar"),
-        MySQL("http://mirror.nexua.org/Dependencies/mysql-connector-java-bin.jar", "mysql.jar"),
-        SQLite("http://mirror.nexua.org/Dependencies/sqlite-jdbc.jar", "sqlite.jar"),
-        Postgre("http://mirror.nexua.org/Dependencies/postgresql.jdbc4.jar", "postgresql.jar");
-
-        String url;
-        String filename;
-
-        private Drivers(String url, String filename) {
-            this.url = url;
-            this.filename = filename;
-        }
-
-        public String getFilename() {
-            return filename;
-        }
-
-        public String getUrl() {
-            return url;
-        }
-
-        @Override
-        public String toString() {
-            return url;
-        }
-    }
-
     public static enum Nodes {
         CodeName("", "Celty"),
 
@@ -53,15 +25,15 @@ public class Constants {
         isSingle("System.Formatting.Single", false),
 
         Logging("System.Logging.Enabled", false),
-        Purging("System.Purging.Enabled", true),
+        Purging("System.Purging.Enabled", false),
 
         Interest("System.Interest.Enabled", false),
         InterestOnline("System.Interest.Online", false),
         InterestTime("System.Interest.Interval.Seconds", 60),
-        InterestPercentage("System.Interest.Amount.Percentage", 0.0),
+        InterestPercentage("System.Interest.Amount.Percent", 0.0),
         InterestCutoff("System.Interest.Amount.Cutoff", 0.0),
-        InterestMin("System.Interest.Amount.Maximum", 1.0),
-        InterestMax("System.Interest.Amount.Minimum", 2.0),
+        InterestMin("System.Interest.Amount.Minimum", 1.0),
+        InterestMax("System.Interest.Amount.Maximum", 2.0),
 
         DatabaseType("System.Database.Type", "MiniDB"),
         DatabaseTable("System.Database.Table", "iCo"),
@@ -141,5 +113,13 @@ public class Constants {
             if(!n.getNode().isEmpty())
                 if(config.get(n.getNode()) != null)
                     n.setValue(config.get(n.getNode()));
+
+        // Ранние сборки Config.yml писали «Percentage», а код читал «Percent».
+        // Поддерживаем оба ключа, чтобы интерес не обнулялся на старых конфигах.
+        Object percentage = config.get("System.Interest.Amount.Percent");
+        if(percentage == null)
+            percentage = config.get("System.Interest.Amount.Percentage");
+        if(percentage != null)
+            Nodes.InterestPercentage.setValue(percentage);
     }
 }

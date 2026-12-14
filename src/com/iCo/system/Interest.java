@@ -8,23 +8,25 @@ import com.iCo.util.Template;
 import com.iCo.util.Common;
 
 import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.TimerTask;
+import java.util.Locale;
 
-public class Interest extends TimerTask {
+public class Interest implements Runnable {
     Template Template = null;
 
     public Interest(String directory) {
-        Template = new Template(directory, "Messages.yml");
+        Template = new Template(directory, "Template.yml");
     }
 
     @Override
     public void run() {
         Accounts Accounts = new Accounts();
-        DecimalFormat DecimalFormat = new DecimalFormat("#.##");
+        // Явная локаль: Locale.setDefault(Locale.US) больше не меняет JVM целиком.
+        DecimalFormat DecimalFormat = new DecimalFormat("#.##", DecimalFormatSymbols.getInstance(Locale.US));
         List<String> players = new ArrayList<String>();
         LinkedHashMap<String, HashMap<String, Object>> queries = new LinkedHashMap<String, HashMap<String, Object>>();
 

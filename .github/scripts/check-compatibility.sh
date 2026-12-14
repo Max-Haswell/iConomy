@@ -58,6 +58,42 @@ expect_local() { # label path needle
     fi
 }
 
+forbid_local() { # label path needle
+    if [[ ! -f "$2" ]]; then
+        fail "$1 (файл отсутствует)"
+    elif grep -Fq -- "$3" "$2"; then
+        fail "$1 (запрещённая конструкция: $3)"
+    else
+        ok "$1"
+    fi
+}
+
+forbid_tree() { # label dir needle
+    # Ищем только в коде: упоминания в комментариях (например, в пояснении
+    # «раньше было так-то») не должны считаться нарушением.
+    if python3 - "$2" "$3" >/dev/null <<'PYCODE'
+import os, re, sys
+root, needle = sys.argv[1], sys.argv[2]
+found = False
+for base, _, files in os.walk(root):
+    for name in files:
+        if not name.endswith('.java'):
+            continue
+        path = os.path.join(base, name)
+        text = open(path, encoding='utf-8', errors='replace').read()
+        clean = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+        clean = re.sub(r'//[^\n]*', '', clean)
+        if needle in clean:
+            found = True
+sys.exit(0 if found else 1)
+PYCODE
+    then
+        fail "$1 (запрещённая конструкция: $3)"
+    else
+        ok "$1"
+    fi
+}
+
 check_ref() { # repo ref
     local out
     # Без конвейера: `grep -q` закрывает pipe раньше времени и с pipefail даёт ложный DRIFT.
@@ -117,10 +153,33 @@ log "-- iConomy (этот репозиторий) --"
 expect_local "main = com.iCo.iConomy" "src/resources/plugin.yml" "main: com.iCo.iConomy"
 expect_local "компилируется против Bukkit 1.7.9-R0.2" "pom.xml" "<version>1.7.9-R0.2</version>"
 expect_local "helper Common.onlinePlayers() на месте" "src/com/iCo/util/Common.java" "public static List<Player> onlinePlayers()"
+expect_local "плагин использует логгер Bukkit" "src/com/iCo/iConomy.java" "public static Logger log;"
+expect_local "проценты идут через планировщик Bukkit" "src/com/iCo/iConomy.java" "getScheduler().runTaskTimer"
+expect_local "Thrun — демон" "src/com/iCo/util/Thrun.java" "setDaemon(true)"
+expect_local "путь к данным игрока через getWorldFolder()" "src/com/iCo/IO/InventoryDB.java" "getWorldFolder()"
+expect_local "NBT понимает TAG_Int_Array" "src/com/iCo/util/nbt/NBTConstants.java" "TYPE_INT_ARRAY = 11"
+expect_local "компаратор балансов без потери точности" "src/com/iCo/system/Queried.java" "Double.compare("
+expect_local "H2 в JAR" "pom.xml" "<artifactId>h2</artifactId>"
+expect_local "SQLite-драйвер в JAR" "pom.xml" "<artifactId>sqlite-jdbc</artifactId>"
+expect_local "MySQL-драйвер в JAR" "pom.xml" "<artifactId>mysql-connector-j</artifactId>"
+expect_local "PostgreSQL-драйвер в JAR" "pom.xml" "<artifactId>postgresql</artifactId>"
+
+forbid_tree "нет сетевой загрузки драйверов" "src/com/iCo" "mirror.nexua.org"
+forbid_tree "нет вызовов wget" "src/com/iCo" "wget.fetch"
+forbid_tree "глобальная локаль JVM не меняется" "src/com/iCo" "Locale.setDefault"
+forbid_tree "нет жёсткой зависимости от Permissions 2.7.4" "src/com/iCo" "com.nijikokun"
+forbid_local "java.util.Timer не используется" "src/com/iCo/iConomy.java" "new Timer("
+forbid_local "в /money top нет бесконечного цикла" "src/com/iCo/system/Queried.java" "i--; continue;"
+
 if grep -Rqs 'iConomy.Server.getOnlinePlayers()' src/com/iCo --include='*.java'; then
     fail "найден прямой вызов Server.getOnlinePlayers() — на HaswellCore он даёт NoSuchMethodError"
 else
     ok "прямых вызовов Server.getOnlinePlayers() нет"
+fi
+if grep -Rqs 'System.out.println' src/com/iCo --include='*.java' --exclude-dir=org; then
+    warn "остались сообщения в stdout вместо логгера плагина"
+else
+    ok "все сообщения идут через логгер плагина"
 fi
 
 log "-- Известные разрывы (не блокируют релиз) --"

@@ -45,13 +45,26 @@
 оба варианта (`Player[]` и `Collection`), с фолбэком на `_INVALID_getOnlinePlayers()`.
 **Прямые вызовы `iConomy.Server.getOnlinePlayers()` запрещены** — это проверяется в CI.
 
-Прочие замечания по ядру:
+### Что исправлено в `iConomy-v7.5` (полный список разрывов с ядром)
 
-- Ядро не скачивает библиотеки автоматически (см. его README), а iConomy при старте тянет
-  JDBC-драйверы по HTTP в `lib/` в рабочем каталоге сервера. Рекомендуется упаковывать
-  драйверы в JAR или явно класть их в `HaswellCore-libraries.zip`.
-- `InventoryDB` читает/пишет `<world>/players/*.dat` через NBT 1.7.10. Формат совпадает, но
-  перезапись офлайн-файла теряет чары/лор/NBT предметов (см. `ANALYSIS.md`).
+| # | Проблема на HaswellCore | Исправление |
+|---|---|---|
+| 1 | Плагин при старте качал JDBC-драйверы по HTTP с мёртвого `mirror.nexua.org` в `./lib`, а `PluginClassLoader` ядра вообще не добавляет `./lib` в classpath; само ядро библиотеки не скачивает | загрузчик `wget` и enum `Constants.Drivers` удалены; H2 / SQLite / MySQL / PostgreSQL упакованы в JAR (shade + `ServicesResourceTransformer`), имена классов драйверов резолвятся с фолбэком `com.mysql.cj.jdbc.Driver` → `com.mysql.jdbc.Driver`. CI проверяет наличие классов внутри JAR |
+| 2 | `InventoryDB` пересобирал `Inventory` из `Count/Slot/Damage/id`, теряя чары, лор и NBT модов; слоты брони 100..103 давали `ArrayIndexOutOfBoundsException`; `TAG_Int_Array` (Forge) вообще не читался | офлайн-файл меняется точечно: все `CompoundTag` предметов и корневые теги (`ForgeData`, `EnderItems`, …) сохраняются нетронутыми, заменяются только записи валюты; в NBT-библиотеку добавлены `IntArrayTag`/`LongArrayTag`; запись идёт через `tmp + .bak + rename`; путь берётся из `World#getWorldFolder()`, имя счёта валидируется |
+| 3 | `java.util.Timer` (non-daemon) и `Thrun` (non-daemon) работали в фоновых потоках и трогали Bukkit API; `/money top` мог навсегда заморозить главный поток из-за `i--; continue;` | проценты перенесены в `BukkitScheduler.runTaskTimer` (главный поток), purge вызывается синхронно в `onEnable`, `Thrun` стал демоном с `shutdown()`, бесконечный цикл и некорректный `MoneyComparator` исправлены |
+| 4 | `Locale.setDefault(Locale.US)` менял локаль всей JVM — ломал локализацию Forge и других плагинов | глобальная подмена убрана; `DecimalFormat` всегда создаётся с `DecimalFormatSymbols.getInstance(Locale.US)` |
+| 5 | Жёсткая ссылка на `com.nijikokun.bukkit.Permissions` (плагина 2.7.4 на сервере нет, права даёт PEX) | проверка прав идёт только через Bukkit SuperPerms; зависимость и зеркало EngineHub удалены |
+| 6 | При отсутствии драйвера/БД исключение печаталось, но в лог всё равно писалось `Enabled` | плагин логирует `SEVERE` и сам отключается через `disablePlugin(this)`; все сообщения идут через `getLogger()`, а не `System.out` |
+| 7 | `System.Interest.Amount.Percentage` не совпадал с ключом `Percent` в `Config.yml`, `InterestMin/Max` были перепутаны, `Purging.Enabled: true` стирал счета при каждом старте ядра, `Template.update()` затирал правки `top.*` | ключи приведены в соответствие (поддерживаются оба варианта), min/max исправлены, чистка по умолчанию выключена, шаблон теперь только добавляет отсутствующие узлы |
+
+Оставшиеся замечания по ядру:
+
+- JDBC-драйверы теперь едут в JAR плагина — ничего класть в `HaswellCore-libraries.zip` не нужно.
+- `InventoryDB` по-прежнему хранит деньги в предметах и пишет `players/*.dat` ядра. Формат
+  1.7.10 совпадает, данные модов сохраняются, но режим остаётся хрупким: для рабочего
+  сервера надёжнее `MiniDB`/`H2DB`.
+- Плагин собран против `1.7.9-R0.2`, ядро даёт `1.7.9-R0.3-SNAPSHOT`; любые новые вызовы
+  Bukkit API нужно сверять с `HaswellCore/bukkit/` — проверка в CI ловит дрейф сигнатур.
 
 ---
 
@@ -119,6 +132,11 @@ PEX может выдать игроку `iCo.payment` вручную, но вы
 - версию Bukkit и SuperPerms-мост в PEX;
 - наш `main`, версию Bukkit в `pom.xml`, наличие `Common.onlinePlayers()` и **отсутствие**
   прямых вызовов `Server.getOnlinePlayers()`;
+- отсутствие сетевой загрузки драйверов, `wget`, `Locale.setDefault`, `java.util.Timer`,
+  зависимости от `com.nijikokun.*`, бесконечного цикла в `/money top`;
+- наличие демонов в `Thrun`, планировщика Bukkit, `getWorldFolder()`, поддержки
+  `TAG_Int_Array`, всех четырёх JDBC-драйверов в `pom.xml`;
+- в шаге «Verify artifact» — что классы драйверов реально лежат внутри собранного JAR;
 - предупреждения о трёх известных разрывах (права, отсутствие Vault, адаптер LWC).
 
 Локально:
@@ -152,3 +170,4 @@ bash .github/scripts/check-compatibility.sh
 | Релиз | Что сделано |
 |---|---|
 | `iConomy-v7.4` | Зафиксирован контракт совместимости с HaswellCore / LWC / PermissionsEx, добавлена проверка в CI. Исправлен бинарный разрыв `getOnlinePlayers()` с ядром HaswellCore (`1.7.9-R0.3`), все 7 вызовов переведены на `Common.onlinePlayers()`. |
+| `iConomy-v7.5` | Устранены все найденные разрывы с HaswellCore: драйверы в JAR без сетевой загрузки, безопасная работа с NBT 1.7.10/Forge, главный поток Bukkit вместо фоновых `Timer`, демон-потоки, отказ от глобальной локали и мёртвой зависимости Permissions 2.7.4, корректное отключение при ошибке БД, фикс конфигов и вечного цикла в `/money top`. |

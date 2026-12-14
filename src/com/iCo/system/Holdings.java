@@ -7,6 +7,8 @@ import com.iCo.util.Common;
 import com.iCo.util.Messaging;
 import com.iCo.util.Template;
 import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.Locale;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
@@ -105,7 +107,7 @@ public class Holdings {
 
     @Override
     public String toString() {
-        DecimalFormat formatter = new DecimalFormat("#,##0.00");
+        DecimalFormat formatter = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.US));
         Double balance = this.getBalance();
         String formatted = formatter.format(balance);
 

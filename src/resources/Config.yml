@@ -62,9 +62,10 @@ System:
     Enabled: false
 
   # Purges Default Balances at Loading
-  # Good way to keep unused accounts or default accounts wiped out and lower database usage.
+  # ВНИМАНИЕ: удаляет все счета со стартовым балансом при КАЖДОМ запуске.
+  # По умолчанию выключено, чтобы старт HaswellCore не стирал данные игроков.
   Purging:
-    Enabled: true
+    Enabled: false
 
   # Controls amount of money gained at a set interval.
   Interest:
@@ -91,12 +92,14 @@ System:
       Cutoff: 0.0
 
       # Percentage of holdings to give / take (Negative to take) (Overrides Min/Max)
+      # Поддерживаются оба ключа: Percent и Percentage (старые конфиги).
       Percent: 0.0
 
       # This is range based, to set a "flat" or "constant" rate, set each (Maximum and Minimum) to the same number.
       # If the two numbers are different, it will be a random amount in-between the two.
-      Maximum: 1
-      Minimum: 2
+      # Minimum <= Maximum (раньше значения были перепутаны и давали отрицательный процент).
+      Maximum: 2
+      Minimum: 1
 
   Database:
     # Databases Supported:
@@ -111,6 +114,8 @@ System:
     ##
     # mysql, mysqldb
     #  - These will attempt to connect to MySQL
+    #  - Драйверы H2 / SQLite / MySQL / PostgreSQL уже упакованы в JAR:
+    #    HaswellCore не скачивает библиотеки, плагин тоже ничего не качает.
     ##
     # sqlite, sqlite2, sqlite3, sqlitedb
     #  - These will attempt to create & connect to SQLite
