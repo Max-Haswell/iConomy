@@ -75,7 +75,8 @@ public class Status extends Handler {
             }
             if(status != 0 && status != 1)
                 throw new InvalidUsage("Invalid <white>status<rose>, must be 0 (visible) or 1 (hidden).");
-            account.setStatus(status);
+            if(!account.setStatusChecked(status))
+                throw new InvalidUsage("<rose>Status update failed.");
 
             template.set(Template.Node.ACCOUNTS_STATUS);
             template.add("status", status);

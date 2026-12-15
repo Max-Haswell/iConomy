@@ -2067,6 +2067,57 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    public void sqlRemovalAndStatusRejectDuplicatesAndReportFailures() throws Exception {
+        Database oldDatabase = iConomy.Database;
+        Object oldTable = Constants.Nodes.DatabaseTable.getValue();
+        Database db = null;
+        try {
+            Constants.Nodes.DatabaseTable.setValue("iConomy");
+            db = new Database("H2DB", "h2:mem:statusremove_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1", "sa", "sa");
+            iConomy.Database = db;
+            Queried.reset();
+            java.sql.Connection c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    st.execute("CREATE TABLE iConomy (username VARCHAR(32), balance DOUBLE, status INT, uuid VARCHAR(36))");
+                    st.execute("INSERT INTO iConomy VALUES ('duplicate', 10, 0, NULL), ('duplicate', 20, 0, NULL), ('alice', 30, 0, NULL), ('bob', 40, 0, NULL)");
+                    st.execute("CREATE TABLE broken (username VARCHAR(32), balance DOUBLE)");
+                    st.execute("INSERT INTO broken VALUES ('alice', 30)");
+                } finally { st.close(); }
+            } finally { c.close(); }
+            Account duplicate = new Account("duplicate");
+            assertFalse(duplicate.setStatusChecked(1));
+            assertFalse(duplicate.remove());
+            c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    java.sql.ResultSet rows = st.executeQuery("SELECT COUNT(*) FROM iConomy WHERE username='duplicate' AND status=0");
+                    try { assertTrue(rows.next()); assertEquals(2, rows.getInt(1)); } finally { rows.close(); }
+                } finally { st.close(); }
+            } finally { c.close(); }
+            Account alice = new Account("alice");
+            assertTrue(alice.setStatusChecked(1));
+            assertEquals(1, alice.getStatus().intValue());
+            alice.setStatus(0); // старый void API остаётся рабочим
+            assertEquals(0, alice.getStatus().intValue());
+            assertFalse(new Account("missing").setStatusChecked(1));
+            assertFalse(new Account("missing").remove());
+            assertTrue(new Account("bob").remove());
+            assertFalse(new com.iCo.system.Accounts().exists("bob"));
+            Constants.Nodes.DatabaseTable.setValue("broken");
+            assertFalse(alice.setStatusChecked(1));
+            assertTrue(new com.iCo.system.Accounts().exists("alice"));
+        } finally {
+            if(db != null) db.close();
+            iConomy.Database = oldDatabase;
+            Constants.Nodes.DatabaseTable.setValue(oldTable);
+            Queried.reset();
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)

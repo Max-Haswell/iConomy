@@ -560,26 +560,8 @@ public class Queried {
             return removed;
         }
 
-        try {
-            QueryRunner run = new QueryRunner();
-            Connection c = iConomy.Database.getConnection();
-
-            try{
-                String t = table();
-                Integer amount = run.update(c, "DELETE FROM " + t + " WHERE username=?", name.toLowerCase(Locale.US));
-
-                if(amount > 0)
-                    removed = true;
-            } catch (SQLException ex) {
-                Common.warn("[iCo] Error issueing SQL query: " + ex);
-            } finally {
-                DbUtils.close(c);
-            }
-        } catch (SQLException ex) {
-            Common.warn("[iCo] Database Error: " + ex);
-        }
-
-        return removed;
+        return mutateSingleSqlAccount(name, "DELETE FROM " + table() + " WHERE username=?",
+                name.toLowerCase(Locale.US));
     }
 
     static boolean hasAccount(String name) {
@@ -728,8 +710,10 @@ public class Queried {
         }
     }
 
-    /** Одна SQL-запись: при неоднозначном счёте или нескольких строках — откат. */
-    private static boolean updateSingleSqlBalance(String name, double balance, Double expected) {
+    /** Одна SQL-строка: проверка имени и запись в общей транзакции. */
+    private static boolean mutateSingleSqlAccount(String name, String sql, Object... parameters) {
+        if(name == null || name.trim().isEmpty() || iConomy.Database == null
+                || !iConomy.Database.isSQL()) return false;
         Connection c = null;
         boolean autocommit = true;
         try {
@@ -737,21 +721,17 @@ public class Queried {
             autocommit = c.getAutoCommit();
             c.setAutoCommit(false);
             QueryRunner run = new QueryRunner();
-            String t = table();
-            String username = name.toLowerCase(Locale.US);
-            Boolean unique = run.query(c, "SELECT username FROM " + t + " WHERE username=?",
+            Boolean unique = run.query(c, "SELECT username FROM " + table() + " WHERE username=?",
                     new ResultSetHandler<Boolean>() {
                         public Boolean handle(ResultSet rs) throws SQLException {
                             return Boolean.valueOf(rs.next() && !rs.next());
                         }
-                    }, username);
+                    }, name.toLowerCase(Locale.US));
             if(!unique.booleanValue()) {
                 c.rollback();
                 return false;
             }
-            int count = expected == null
-                    ? run.update(c, "UPDATE " + t + " SET balance=? WHERE username=?", balance, username)
-                    : run.update(c, "UPDATE " + t + " SET balance=? WHERE username=? AND balance=?", balance, username, expected);
+            int count = run.update(c, sql, parameters);
             if(count != 1) {
                 c.rollback();
                 return false;
@@ -759,7 +739,7 @@ public class Queried {
             c.commit();
             return true;
         } catch(SQLException ex) {
-            Common.warn("[iCo] Ошибка изменения SQL-баланса: " + ex);
+            Common.warn("[iCo] Ошибка изменения SQL-счёта: " + ex);
             if(c != null) try { c.rollback(); } catch(SQLException ignored) { }
             return false;
         } finally {
@@ -769,6 +749,13 @@ public class Queried {
                 catch(SQLException ex) { Common.warn("[iCo] Ошибка закрытия соединения: " + ex); }
             }
         }
+    }
+
+    private static boolean updateSingleSqlBalance(String name, double balance, Double expected) {
+        String username = name.toLowerCase(Locale.US);
+        return expected == null
+                ? mutateSingleSqlAccount(name, "UPDATE " + table() + " SET balance=? WHERE username=?", balance, username)
+                : mutateSingleSqlAccount(name, "UPDATE " + table() + " SET balance=? WHERE username=? AND balance=?", balance, username, expected);
     }
 
     /** SQL CAS: не затирает баланс, изменённый после чтения вызывающим кодом. */
@@ -1241,52 +1228,41 @@ public class Queried {
     }
 
     static void setStatus(String name, int status) {
-        // Публичный API не должен писать произвольный код: /money top
-        // считает скрытым только статус 1.
+        setStatusChecked(name, status);
+    }
+
+    /** Сохраняет старую void-сигнатуру API и позволяет команде проверить запись. */
+    static boolean setStatusChecked(String name, int status) {
         if(status != 0 && status != 1)
             status = 0;
         if(!hasAccount(name))
-            return;
-
-        if(useMiniDB()) {
-            database.setArgument(name, "status", status);
-            database.update();
-
-            return;
-        }
-
-        if (useInventoryDB() || useOrbDB()) {
-            if(database.hasIndex(name)) {
-                database.setArgument(name, "status", status);
-            } else {
-                // У физического счёта может не быть строки в accounts.mini:
-                // раньше /money status молча терял новый статус.
-                Arguments row = new Arguments(name);
-                row.setValue("balance", getBalance(name));
-                row.setValue("status", status);
-                database.addIndex(row.getKey(), row);
-            }
-            database.update();
-
-            return;
-        }
-
+            return false;
         try {
-            QueryRunner run = new QueryRunner();
-            Connection c = iConomy.Database.getConnection();
-
-            try{
-                String t = table();
-                int update = run.update(c, "UPDATE " + t + " SET status=? WHERE username=?", status, name.toLowerCase(Locale.US));
-            } catch (SQLException ex) {
-                Common.warn("[iCo] Error issueing SQL query: " + ex);
-            } finally {
-                DbUtils.close(c);
+            if(useMiniDB()) {
+                database.setArgument(name, "status", status);
+                database.update();
+                return true;
             }
-        } catch (SQLException ex) {
-            Common.warn("[iCo] Database Error: " + ex);
+            if(useInventoryDB() || useOrbDB()) {
+                if(database.hasIndex(name)) {
+                    database.setArgument(name, "status", status);
+                } else {
+                    Arguments row = new Arguments(name);
+                    row.setValue("balance", getBalance(name));
+                    row.setValue("status", status);
+                    database.addIndex(row.getKey(), row);
+                }
+                database.update();
+                return true;
+            }
+            return mutateSingleSqlAccount(name, "UPDATE " + table() + " SET status=? WHERE username=?",
+                    status, name.toLowerCase(Locale.US));
+        } catch(RuntimeException ex) {
+            Common.warn("[iCo] Не удалось сохранить статус счёта " + name + ": " + ex);
+            return false;
         }
     }
+
 }
 
 class MoneyComparator implements Comparator<Account> {

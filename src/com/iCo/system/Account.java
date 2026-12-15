@@ -72,6 +72,11 @@ public class Account {
         Queried.setStatus(this.name, status);
     }
 
+    /** Возвращает факт записи, не меняя прежний API setStatus. */
+    public boolean setStatusChecked(int status) {
+        return Queried.setStatusChecked(this.name, status);
+    }
+
     public boolean remove() {
         return Queried.removeAccount(this.name);
     }
