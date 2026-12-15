@@ -1377,6 +1377,66 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    public void inventoryCurrencyUsesExactCentsOnlineAndOffline() throws Exception {
+        Object major = Constants.Nodes.DatabaseMajorItem.getValue();
+        Object minor = Constants.Nodes.DatabaseMinorItem.getValue();
+        File dir = Files.createTempDirectory("iconomy-inventory-cents").toFile();
+        try {
+            Constants.Nodes.DatabaseMajorItem.setValue("GOLD_INGOT");
+            Constants.Nodes.DatabaseMinorItem.setValue("IRON_INGOT");
+            com.iCo.IO.InventoryDB db = new com.iCo.IO.InventoryDB();
+            java.lang.reflect.Method set = db.getClass().getDeclaredMethod("setBalance", org.bukkit.inventory.ItemStack[].class, Double.TYPE);
+            java.lang.reflect.Method get = db.getClass().getDeclaredMethod("getBalance", org.bukkit.inventory.ItemStack[].class);
+            set.setAccessible(true);
+            get.setAccessible(true);
+            for(double value : new double[] { 0.01, 0.29, 1.01, 1.15, 12.99 }) {
+                org.bukkit.inventory.ItemStack[] slots = new org.bukkit.inventory.ItemStack[36];
+                set.invoke(db, slots, value);
+                assertEquals(value, ((Double) get.invoke(db, new Object[] { slots })).doubleValue(), 0.00000001);
+            }
+            org.bukkit.inventory.ItemStack[] slots = new org.bukkit.inventory.ItemStack[36];
+            try {
+                set.invoke(db, slots, 0.001);
+                fail("Доли сотой недопустимы для InventoryDB");
+            } catch (java.lang.reflect.InvocationTargetException expected) {
+                assertTrue(expected.getCause() instanceof RuntimeException);
+            }
+            assertNull(slots[0]);
+            Constants.Nodes.DatabaseMinorItem.setValue("GOLD_INGOT");
+            try {
+                set.invoke(db, slots, 0.50);
+                fail("Материалы двух номиналов не должны совпадать");
+            } catch (java.lang.reflect.InvocationTargetException expected) {
+                assertTrue(expected.getCause() instanceof RuntimeException);
+            }
+            Constants.Nodes.DatabaseMinorItem.setValue("IRON_INGOT");
+            Map<String, Tag> values = new LinkedHashMap<String, Tag>();
+            values.put("Inventory", new ListTag<CompoundTag>("Inventory", CompoundTag.class, Collections.<CompoundTag>emptyList()));
+            File playerFile = new File(dir, "player.dat");
+            Files.write(playerFile.toPath(), new byte[] { 1 });
+            java.lang.reflect.Method write = db.getClass().getDeclaredMethod("writeBalance", File.class, String.class, CompoundTag.class, Double.TYPE);
+            java.lang.reflect.Method readBalance = db.getClass().getDeclaredMethod("nbtBalance", CompoundTag.class);
+            write.setAccessible(true);
+            readBalance.setAccessible(true);
+            assertEquals(Boolean.FALSE, write.invoke(db, playerFile, "player", new CompoundTag("", values), 0.001));
+            assertTrue(Arrays.equals(new byte[] { 1 }, Files.readAllBytes(playerFile.toPath())));
+            Constants.Nodes.DatabaseMinorItem.setValue("GOLD_INGOT");
+            assertEquals(Boolean.FALSE, write.invoke(db, playerFile, "player", new CompoundTag("", values), 0.50));
+            assertTrue(Arrays.equals(new byte[] { 1 }, Files.readAllBytes(playerFile.toPath())));
+            Constants.Nodes.DatabaseMinorItem.setValue("IRON_INGOT");
+            assertEquals(Boolean.TRUE, write.invoke(db, playerFile, "player", new CompoundTag("", values), 1.01));
+            NBTInputStream input = new NBTInputStream(Files.newInputStream(playerFile.toPath()));
+            try {
+                assertEquals(1.01, ((Double) readBalance.invoke(db, input.readTag())).doubleValue(), 0.00000001);
+            } finally { input.close(); }
+        } finally {
+            Constants.Nodes.DatabaseMajorItem.setValue(major);
+            Constants.Nodes.DatabaseMinorItem.setValue(minor);
+            cleanup(dir);
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)

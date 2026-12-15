@@ -602,7 +602,7 @@ expect_local 'Vault: отказ создания счёта' src/com/iCo/util/Va
 expect_local 'Transaction: безопасные суммы' src/com/iCo/system/Transaction.java 'com.iCo.util.Common.isFinite(value.doubleValue())'
 expect_local 'InventoryDB: сервер может отсутствовать' src/com/iCo/IO/InventoryDB.java 'iConomy.Server == null ? null : iConomy.Server.getPlayer(name)'
 expect_local 'InventoryDB: валюта только из 0..35' src/com/iCo/IO/InventoryDB.java 'slot >= 0 && slot < MAIN_INVENTORY_SLOTS'
-expect_local 'InventoryDB: хвост double' src/com/iCo/IO/InventoryDB.java 'balance > 0.0000001'
+expect_local 'InventoryDB: целые сотые' src/com/iCo/IO/InventoryDB.java 'private static long currencyUnits(double balance)'
 expect_local 'InventoryDB: восстановление backup' src/com/iCo/IO/InventoryDB.java 'boolean restored = false;'
 expect_local 'NBT: неизвестный класс тега' src/com/iCo/util/nbt/NBTOutputStream.java 'Invalid NBT tag class'
 expect_local 'NBT: тип элементов списка' src/com/iCo/util/nbt/NBTOutputStream.java 'Invalid TAG_List element type'

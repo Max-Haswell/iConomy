@@ -321,17 +321,27 @@ public class InventoryDB {
         return true;
     }
 
+    /** InventoryDB хранит только целые сотые; дробные остатки не теряем. */
+    private static long currencyUnits(double balance) {
+        if(!Common.isFinite(balance) || balance < 0.0 || balance > 1000000000.0)
+            return -1L;
+        double units = balance * 100.0;
+        double rounded = Math.rint(units);
+        return Math.abs(units - rounded) <= 0.0000001 ? (long) rounded : -1L;
+    }
+
     private boolean writeBalance(File file, String name, CompoundTag root, double balance) {
-        if(!Common.isFinite(balance) || balance < 0.0) {
-            Common.warn("[iCo/InvDB] некорректный баланс " + balance
+        long remaining = currencyUnits(balance);
+        if(remaining < 0) {
+            Common.warn("[iCo/InvDB] некорректный или непредставимый баланс " + balance
                     + " для " + name + "; файл не изменён");
             return false;
         }
 
         Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
         Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
-        if(major == null || minor == null) {
-            Common.warn("[iCo/InvDB] материалы валюты недоступны в ядре; файл не изменён");
+        if(major == null || minor == null || major == minor) {
+            Common.warn("[iCo/InvDB] материалы валюты недоступны или совпадают; файл не изменён");
             return false;
         }
 
@@ -368,29 +378,28 @@ public class InventoryDB {
             }
         }
 
-        double remaining = balance;
-        for (int slot = 0; slot < occupied.length && remaining > 0.0000001; slot++) {
+        for (int slot = 0; slot < occupied.length && remaining > 0; slot++) {
             if (occupied[slot])
                 continue;
 
             Material id;
             int count;
-            if (remaining >= 1.0) {
+            if (remaining >= 100) {
                 id = major;
-                count = Math.min((int) remaining, maxStack(major));
+                count = (int) Math.min(remaining / 100, maxStack(major));
             } else {
                 id = minor;
-                count = Math.min((int) Math.round(remaining * 100.0), maxStack(minor));
+                count = (int) Math.min(remaining, maxStack(minor));
             }
 
             if (count <= 0 || id == null)
                 break;
 
             items.add(currencyItem(slot, id, count));
-            remaining -= (id == major) ? count : count * 0.01;
+            remaining -= (id == major) ? count * 100L : count;
         }
 
-        if (remaining > 0.0000001) {
+        if (remaining > 0) {
             Common.warn("[iCo/InvDB] в инвентаре " + name + " нет места для баланса "
                     + balance + "; файл не изменён");
             return false;
@@ -542,42 +551,28 @@ public class InventoryDB {
     private void setBalance(ItemStack[] contents, double balance) {
         Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
         Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
-        if(major == null || minor == null)
-            throw new RuntimeException("материалы валюты недоступны в ядре");
-        if(!Common.isFinite(balance) || balance < 0.0)
-            throw new RuntimeException("некорректный баланс " + balance);
+        if(major == null || minor == null || major == minor)
+            throw new RuntimeException("материалы валюты недоступны или совпадают");
+        long remaining = currencyUnits(balance);
+        if(remaining < 0)
+            throw new RuntimeException("некорректный или непредставимый баланс " + balance);
 
-        // getContents() на новых ядрах включает броню и offhand; физические
-        // деньги должны занимать только слоты 0..35, как и в NBT-записи.
         int limit = Math.min(contents.length, MAIN_INVENTORY_SLOTS);
-        for (int i = 0; i < limit; ++i) {
+        for(int i = 0; i < limit; ++i) {
             ItemStack item = contents[i];
-
-            if (item != null)
-                if (item.getType() == major || item.getType() == minor)
-                    contents[i] = null;
+            if(item != null && (item.getType() == major || item.getType() == minor))
+                contents[i] = null;
         }
-
-        for (int i = 0; i < limit; ++i) {
-            if (contents[i] != null)
-                continue;
-
-            if (balance >= 1.0) {
-                int add = Math.min((int) balance, maxStack(major));
-                contents[i] = new ItemStack(major, add);
-                balance -= add;
-            } else if (balance >= 0.01) {
-                int add = Math.min((int) Math.round(balance * 100.0), maxStack(minor));
-                contents[i] = new ItemStack(minor, add);
-                balance -= 0.01 * add;
-            } else {
-                balance = 0;
-                break;
-            }
+        for(int i = 0; i < limit && remaining > 0; ++i) {
+            if(contents[i] != null) continue;
+            boolean whole = remaining >= 100;
+            Material material = whole ? major : minor;
+            int count = (int) Math.min(whole ? remaining / 100 : remaining, maxStack(material));
+            if(count <= 0) break;
+            contents[i] = new ItemStack(material, count);
+            remaining -= whole ? count * 100L : count;
         }
-
-        // Хвост double (0.29 - 0.01 * 29) не должен считаться неразмещённой суммой.
-        if (balance > 0.0000001)
+        if(remaining > 0)
             throw new RuntimeException("Unable to set balance, inventory is overfull");
     }
 
