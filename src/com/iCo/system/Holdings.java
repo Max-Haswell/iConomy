@@ -54,32 +54,36 @@ public class Holdings {
 
     public boolean addChecked(double amount) {
         if(!validOperation(amount)) return false;
-        boolean existed = sqlAccountExists();
-        double balance = getBalance();
-        return math(amount, balance, balance + amount, existed);
+        Queried.SqlBalanceSnapshot snapshot = operationSnapshot();
+        if(snapshot == null) return false;
+        double balance = snapshot.balance;
+        return math(amount, balance, balance + amount, snapshot.existed);
     }
 
     public void subtract(double amount) { subtractChecked(amount); }
 
     public boolean subtractChecked(double amount) {
         if(!validOperation(amount)) return false;
-        boolean existed = sqlAccountExists();
-        double balance = getBalance();
-        return math(amount, balance, balance - amount, existed);
+        Queried.SqlBalanceSnapshot snapshot = operationSnapshot();
+        if(snapshot == null) return false;
+        double balance = snapshot.balance;
+        return math(amount, balance, balance - amount, snapshot.existed);
     }
 
     public void divide(double amount) {
         if(!validOperation(amount)) return;
-        boolean existed = sqlAccountExists();
-        double balance = getBalance();
-        math(amount, balance, balance / amount, existed);
+        Queried.SqlBalanceSnapshot snapshot = operationSnapshot();
+        if(snapshot == null) return;
+        double balance = snapshot.balance;
+        math(amount, balance, balance / amount, snapshot.existed);
     }
 
     public void multiply(double amount) {
         if(!validOperation(amount)) return;
-        boolean existed = sqlAccountExists();
-        double balance = getBalance();
-        math(amount, balance, balance * amount, existed);
+        Queried.SqlBalanceSnapshot snapshot = operationSnapshot();
+        if(snapshot == null) return;
+        double balance = snapshot.balance;
+        math(amount, balance, balance * amount, snapshot.existed);
     }
 
     public boolean setBalanceChecked(double balance) {
@@ -113,8 +117,10 @@ public class Holdings {
         return Common.isFinite(amount) && amount > this.getBalance();
     }
 
-    private boolean sqlAccountExists() {
-        return iConomy.Database != null && iConomy.Database.isSQL() && Queried.hasAccount(name);
+    private Queried.SqlBalanceSnapshot operationSnapshot() {
+        if(iConomy.Database != null && iConomy.Database.isSQL())
+            return Queried.readSqlBalanceSnapshot(name);
+        return new Queried.SqlBalanceSnapshot(false, getBalance());
     }
 
     private boolean math(double amount, double balance, double ending, boolean existed) {

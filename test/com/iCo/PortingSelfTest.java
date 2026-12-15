@@ -1556,6 +1556,61 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    public void holdingsSqlSnapshotRejectsInvalidAndAmbiguousReads() throws Exception {
+        Database oldDatabase = iConomy.Database;
+        Object oldTable = Constants.Nodes.DatabaseTable.getValue();
+        Object oldLogging = Constants.Nodes.Logging.getValue();
+        Database db = null;
+        try {
+            Constants.Nodes.DatabaseTable.setValue("iConomy");
+            Constants.Nodes.Logging.setValue(false);
+            db = new Database("H2DB", "h2:mem:snapshot_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1", "sa", "sa");
+            iConomy.Database = db;
+            Queried.reset();
+            java.sql.Connection c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    st.execute("CREATE TABLE iConomy (username VARCHAR(32), balance DOUBLE, status INT, uuid VARCHAR(36))");
+                    st.execute("INSERT INTO iConomy VALUES ('nullbalance', NULL, 0, NULL), ('duplicate', 10, 0, NULL), ('duplicate', 10, 0, NULL), ('alice', 10, 0, NULL)");
+                } finally { st.close(); }
+            } finally { c.close(); }
+            com.iCo.system.Holdings nullBalance = new com.iCo.system.Holdings("nullbalance");
+            com.iCo.system.Holdings duplicate = new com.iCo.system.Holdings("duplicate");
+            assertFalse(nullBalance.addChecked(1.0));
+            assertFalse(duplicate.addChecked(1.0));
+            c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    java.sql.ResultSet rows = st.executeQuery("SELECT COUNT(*) FROM iConomy WHERE username='duplicate' AND balance=10");
+                    try { assertTrue(rows.next()); assertEquals(2, rows.getInt(1)); }
+                    finally { rows.close(); }
+                    st.execute("CREATE TABLE broken (username VARCHAR(32), wrong_balance DOUBLE)");
+                    st.execute("INSERT INTO broken VALUES ('alice', 10)");
+                } finally { st.close(); }
+            } finally { c.close(); }
+            Constants.Nodes.DatabaseTable.setValue("broken");
+            assertFalse(new com.iCo.system.Holdings("alice").addChecked(1.0));
+            c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    java.sql.ResultSet rows = st.executeQuery("SELECT wrong_balance FROM broken WHERE username='alice'");
+                    try { assertTrue(rows.next()); assertEquals(10.0, rows.getDouble(1), 0.0); }
+                    finally { rows.close(); }
+                } finally { st.close(); }
+            } finally { c.close(); }
+        } finally {
+            if(db != null) db.close();
+            iConomy.Database = oldDatabase;
+            Constants.Nodes.DatabaseTable.setValue(oldTable);
+            Constants.Nodes.Logging.setValue(oldLogging);
+            Queried.reset();
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)

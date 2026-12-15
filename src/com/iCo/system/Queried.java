@@ -667,6 +667,44 @@ public class Queried {
         return setBalance(name, balance, "setBalance", true);
     }
 
+    /** Единый снимок для SQL-арифметики; null означает ошибку чтения, а не отсутствие счёта. */
+    static final class SqlBalanceSnapshot {
+        final boolean existed;
+        final double balance;
+        SqlBalanceSnapshot(boolean existed, double balance) {
+            this.existed = existed;
+            this.balance = balance;
+        }
+    }
+
+    static SqlBalanceSnapshot readSqlBalanceSnapshot(String name) {
+        if(name == null || name.trim().isEmpty() || iConomy.Database == null
+                || !iConomy.Database.isSQL()) return null;
+        Connection c = null;
+        try {
+            c = iConomy.Database.getConnection();
+            return new QueryRunner().query(c, "SELECT balance FROM " + table() + " WHERE username=?",
+                new ResultSetHandler<SqlBalanceSnapshot>() {
+                    public SqlBalanceSnapshot handle(ResultSet rs) throws SQLException {
+                        if(!rs.next())
+                            return new SqlBalanceSnapshot(false, Constants.Nodes.Balance.getDouble());
+                        double balance = rs.getDouble(1);
+                        if(rs.wasNull() || !Common.isFinite(balance))
+                            throw new SQLException("Некорректный SQL-баланс");
+                        if(rs.next())
+                            throw new SQLException("Дублирующийся SQL-счёт");
+                        return new SqlBalanceSnapshot(true, balance);
+                    }
+                }, name.toLowerCase(Locale.US));
+        } catch(SQLException ex) {
+            Common.warn("[iCo] Не удалось прочитать SQL-баланс: " + ex);
+            return null;
+        } finally {
+            if(c != null) try { DbUtils.close(c); }
+            catch(SQLException ex) { Common.warn("[iCo] Ошибка закрытия соединения: " + ex); }
+        }
+    }
+
     /** SQL CAS: не затирает баланс, изменённый после чтения вызывающим кодом. */
     public static boolean compareAndSetSqlBalance(String name, double expected, double balance) {
         if(name == null || name.trim().isEmpty() || !Common.isFinite(expected)
