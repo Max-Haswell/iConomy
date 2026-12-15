@@ -163,6 +163,30 @@ jobs:
               echo "::error::в JAR отсутствует ${entry}"; exit 1;
             }
           done
+          # Локализация конфигов v7.21: оба языка должны быть внутри JAR,
+          # иначе сервер с -Dhaswellcore.language=ru не получит описания.
+          for entry in \
+              "resources/Config.yml" \
+              "resources/Config-ru.yml" \
+              "resources/Template.yml" \
+              "resources/Template-ru.yml"; do
+            grep -q "${entry}" /tmp/jar.list || {
+              echo "::error::в JAR отсутствует ${entry}"; exit 1;
+            }
+          done
+          unzip -p "${JAR}" resources/Config-ru.yml > /tmp/Config-ru.yml
+          unzip -p "${JAR}" resources/Template-ru.yml > /tmp/Template-ru.yml
+          grep -Fq 'Примечания по настройке' /tmp/Config-ru.yml || {
+            echo "::error::в Config-ru.yml нет русских описаний"; exit 1;
+          }
+          grep -Fq 'Шаблон сообщений' /tmp/Template-ru.yml || {
+            echo "::error::в Template-ru.yml нет русских описаний"; exit 1;
+          }
+          if grep -Fq 'Add -Dhaswellcore.language=ru to startup flags' /tmp/Config-ru.yml; then
+            echo "::error::в Config-ru.yml осталась английская подсказка"; exit 1;
+          fi
+          echo "RU/EN конфиги внутри JAR: OK" >> "${GITHUB_STEP_SUMMARY}"
+
           if grep -q 'com/iCo/util/wget.class' /tmp/jar.list; then
             echo "::error::в JAR остался сетевой загрузчик wget"; exit 1
           fi

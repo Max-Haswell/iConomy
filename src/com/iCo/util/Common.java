@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -215,14 +216,68 @@ public class Common {
         return current + " " + units[i] + ((current > 1 && i > 1) ? "s" : "");
     }
 
+    /**
+     * Язык описаний в генерируемых конфигах: тот же контракт, что у
+     * {@code HaswellCoreLang.language()} ядра. Русский включается только
+     * явным {@code haswellcore.language=ru*} (или legacy {@code haswell.language=ru*});
+     * inject.properties и старые {@code crucible.*}/{@code haswell.*} ключи ядро само
+     * зеркалит в System properties до загрузки плагинов. Локаль JVM намеренно
+     * не учитывается: без явного запроса администратора остаётся английский.
+     */
+    public static String languageFrom(String haswellcore, String legacy) {
+        String configured = firstNonEmpty(haswellcore, legacy);
+        if(configured == null)
+            return "en";
+        return configured.trim().toLowerCase(Locale.ROOT).startsWith("ru") ? "ru" : "en";
+    }
+
+    /** "ru" или "en"; никогда null. */
+    public static String language() {
+        return languageFrom(systemLanguage("haswellcore.language"),
+                systemLanguage("haswell.language"));
+    }
+
+    private static String firstNonEmpty(String... values) {
+        for(String value: values)
+            if(value != null && !value.trim().isEmpty())
+                return value;
+        return null;
+    }
+
+    private static String systemLanguage(String key) {
+        try {
+            return System.getProperty(key);
+        } catch (SecurityException ex) {
+            return null;
+        }
+    }
+
+    /** Config.yml -> Config-ru.yml только при явно запрошенном русском. */
+    public static String localizedResourceName(String name) {
+        if(!"ru".equals(language()) || name == null)
+            return name;
+        int dot = name.lastIndexOf('.');
+        if(dot <= 0)
+            return name;
+        return name.substring(0, dot) + "-ru" + name.substring(dot);
+    }
+
     public static void extract(String... names) {
         for(String name: names) {
+            if(name == null || name.isEmpty())
+                continue;
             File actual = new File(iConomy.directory, name);
 
             if(actual.exists())
                 continue;
 
-            InputStream input = iConomy.class.getResourceAsStream("/resources/" + name);
+            String resource = localizedResourceName(name);
+            InputStream input = iConomy.class.getResourceAsStream("/resources/" + resource);
+            if(input == null && !resource.equals(name)) {
+                // Локализованного ресурса нет: обычный английский файл.
+                resource = name;
+                input = iConomy.class.getResourceAsStream("/resources/" + name);
+            }
 
             if(input == null) {
                 Common.warn("[iCo] В JAR отсутствует файл настроек: " + name);
@@ -249,7 +304,8 @@ public class Common {
                     Files.move(temporary.toPath(), actual.toPath(),
                             StandardCopyOption.REPLACE_EXISTING);
                 }
-                Common.log("[iCo] Default setup file written: " + name);
+                Common.log("[iCo] Default setup file written: " + name
+                        + " [" + resource + "]");
             } catch (IOException e) {
                 Common.warn("[iCo] Не удалось записать " + name + ": " + e);
             } finally {

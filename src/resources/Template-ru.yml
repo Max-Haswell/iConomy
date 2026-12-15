@@ -1,0 +1,93 @@
+# Русские описания включены флагом -Dhaswellcore.language=ru.
+##
+# Шаблон сообщений
+##
+# Переменные
+# Обозначаются знаком + перед именем;
+# Не в каждой строке есть все переменные.
+# Чтобы избежать ошибок, для каждой строки перечислены все переменные.
+##
+# Цвета
+# Раньше для цветов использовали UTF-8-символ; теперь есть
+# три более удобных способа задать цвет в строке
+# на любой вкус.
+#
+# Используйте тот, который проще запомнить; все они равнозначны и сочетаются.
+#
+# Способы: &[код], `[буква-цвета] или <цвет> в угловых скобках
+#
+# Соответствие цветов:
+# &c `c Цвет     &c `c Цвет
+# -- -- -----     -- -- -----
+# &0 `k чёрный     &f `w белый
+# &1 `B тёмно-синий      &a `g лаймовый
+# &2 `G зелёный     &b `a аква
+# &3 `A бирюзовый      &c `r розовый
+# &4 `R красный       &d `p розовый
+# &5 `P фиолетовый    &e `y жёлтый
+# &6 `Y золотой
+# &7 `s серебряный
+# &8 `S серый
+# &9 `b синий
+#
+# Для чёрного: <black>, `k или &0
+# Пример с угловыми скобками: <green>Hi I'm green! <white>Now White!?
+# Пример с &: &2Hi I'm green! &fNow White!?
+# Пример с `: `GHi I'm green! `wNow White!?
+# Пример со всеми способами: `GI'm Green, &fWhite, <yellow>and Yellow!
+##
+# Дополнительный тег для объявления о процентах
+# +bank,+b = название банка
+##
+
+tag:
+    money: "<green>[<white>Money<green>] "
+
+personal:
+    balance: "<green>Balance: <white>+balance"
+    reset: "<rose>Your account has been reset."
+    set: "<green>Your balance has been changed to <white>+amount"
+    debit: "<rose>Your account had <white>+amount<rose> debited."
+    credit: "<white>+amount<green> was credited into your account."
+    status: "<green>Account status is currently <white>+status<green>."
+
+player:
+    set: "<green>+name's balance has been changed to <white>+amount"
+    balance: "<green>+name's Balance: <white>+balance"
+    reset: "<white>+name's <rose>account has been reset."
+    credit: "<white>+name's <green>account had <white>+amount<green> credited."
+    debit: "<white>+name's <rose>account had <white>+amount<rose> debited."
+    status: "<white>+name's <green>account status is <white>+status<green>."
+
+payment:
+    self: "<rose>Sorry, you cannot send money to yourself."
+    to: "<green>You have sent <white>+amount<green> to <white>+name<green>."
+    from: "<white>+name<green> has sent you <white>+amount<green>."
+
+statistics:
+    opening: "<green>-----[ <white>iConomy Stats <green>]-----"
+    total:  "<gray>Total +currency: <white>+amount"
+    average: "<gray>Average +currency: <white>+amount"
+    accounts: "<gray>Total Accounts: <white>+amount"
+
+interest:
+    announcement: "+amount <green>gained from interest."
+
+accounts:
+    empty: "<rose>Deleted <white>all<rose> accounts."
+    purge: "<rose>All inactive accounts were purged."
+    create: "<green>Created account with the name <white>+name<green>."
+    remove: "<green>Deleted account: <white>+name<green>."
+    status: "<green>Account status is now <white>+status<green>."
+
+top:
+    opening: "<green>-----[ <white>Wealthiest Accounts <green>]-----"
+    item: "<gray>+i. <green>+name <gray>- <white>+amount"
+
+error:
+    online: "<rose>Sorry, nobody else is online."
+    exists: "<rose>Account already exists."
+    create: "<rose>Could not create account with the name <white>+name<rose>."
+    remove: "<rose>Could not remove account with the name <white>+name<rose>."
+    account: "<rose>Account <white>+name<rose> does not exist."
+    funds: "<rose>Sorry, you do not have enough funds to do that."

@@ -134,8 +134,8 @@ expect_remote "spigot-api 1.8.8" "${LWC_REPO}" "${LWC_REF}" \
     "core/pom.xml" "1.8.8-R0.1-SNAPSHOT"
 expect_remote "VaultAPI в зависимостях" "${LWC_REPO}" "${LWC_REF}" \
     "core/pom.xml" "VaultAPI"
-expect_remote "LWC 4.6.39" "${LWC_REPO}" "${LWC_REF}" \
-    "core/pom.xml" "<version>4.6.39</version>"
+expect_remote "LWC 4.6.41" "${LWC_REPO}" "${LWC_REF}" \
+    "core/pom.xml" "<version>4.6.41</version>"
 expect_remote "iConomyCurrency ищет com.iCo6.system.Accounts" "${LWC_REPO}" "${LWC_REF}" \
     "core/src/main/java/com/griefcraft/integration/currency/iConomyCurrency.java" 'Class.forName("com.iCo6.system.Accounts")'
 expect_remote "iConomyCurrency ищет com.iCo6.iConomy.format" "${LWC_REPO}" "${LWC_REF}" \
@@ -564,9 +564,9 @@ expect_local 'RELEASING: версия v7.20' RELEASING.md '| `v7.20` |'
 expect_local 'JUnit: седьмой аудит' test/com/iCo/PortingSelfTest.java 'Седьмой полный аудит (v7.20)'
 expect_local 'NBT self-test: неизвестный класс' tools/NBTSelfTest.java 'неизвестный класс тега'
 expect_local 'CI: self-test генератора notes' .github/workflows/release.yml 'release-notes.py --self-test'
-expect_remote "LWC 4.6.39 в контракте v7.20" "${LWC_REPO}" "${LWC_REF}" \
-    "core/pom.xml" "<version>4.6.39</version>"
-expect_local 'COMPATIBILITY: LWC 4.6.39' COMPATIBILITY.md '### Контракт LWC 4.6.39'
+expect_remote "LWC 4.6.41 (обновление контракта v7.21)" "${LWC_REPO}" "${LWC_REF}" \
+    "core/pom.xml" "<version>4.6.41</version>"
+expect_local 'COMPATIBILITY: LWC 4.6.41' COMPATIBILITY.md '### Контракт LWC 4.6.41'
 expect_local 'Parser: результат сопоставления' src/com/iCo/command/Parser.java 'public boolean hasMatch()'
 expect_local 'Parser: matched выставляется' src/com/iCo/command/Parser.java 'this.matched = true;'
 expect_local 'onCommand: нет обработчика без совпадения' src/com/iCo/iConomy.java 'else if(!Commands.hasMatch())'
@@ -612,6 +612,85 @@ expect_local 'JUnit: hasMatch' test/com/iCo/PortingSelfTest.java 'parserReportsM
 expect_local 'JUnit: конечные геттеры' test/com/iCo/PortingSelfTest.java 'constantsNumericGettersRejectNonFinite'
 expect_local 'JUnit: proxy identity' test/com/iCo/PortingSelfTest.java 'vaultProxyIdentityUsesProxy'
 expect_local 'JUnit: невалидные NBT-типы' test/com/iCo/PortingSelfTest.java 'nbtOutputStreamRejectsInvalidTagTypes'
+
+log "-- Локализация конфигов (v7.21) --"
+expect_remote "HaswellCore: флаг -Dhaswellcore.language=ru" "${HC_REPO}" "${HC_REF}" \
+    "docs/localization.md" "-Dhaswellcore.language=ru"
+expect_remote "HaswellCore: default English" "${HC_REPO}" "${HC_REF}" \
+    "src/main/java/io/github/haswellcore/util/HaswellCoreLang.java" "return \"en\";"
+expect_remote "HaswellCore: legacy haswell.language" "${HC_REPO}" "${HC_REF}" \
+    "src/main/java/io/github/haswellcore/util/HaswellCoreLang.java" 'System.getProperty("haswell.language")'
+expect_local 'Common: opt-in язык по System property' src/com/iCo/util/Common.java 'systemLanguage("haswellcore.language")'
+expect_local 'Common: legacy-алиас' src/com/iCo/util/Common.java 'systemLanguage("haswell.language")'
+expect_local 'Common: префикс ru*' src/com/iCo/util/Common.java 'startsWith("ru")'
+expect_local 'Common: Locale.ROOT' src/com/iCo/util/Common.java 'toLowerCase(Locale.ROOT)'
+expect_local 'Common: default en' src/com/iCo/util/Common.java 'return "en";'
+expect_local 'Common: SecurityException' src/com/iCo/util/Common.java 'catch (SecurityException ex)'
+expect_local 'Common: существующий файл не трогаем' src/com/iCo/util/Common.java 'if(actual.exists())'
+expect_local 'Common: fallback на английский' src/com/iCo/util/Common.java 'Локализованного ресурса нет'
+expect_local 'Common: имя RU ресурса в логе' src/com/iCo/util/Common.java '" [" + resource + "]"'
+expect_local 'Common: выбор RU ресурса' src/com/iCo/util/Common.java 'localizedResourceName(name)'
+expect_local 'pom.xml: все YAML внутри JAR' pom.xml '**/*.yml'
+expect_local 'Config: английская подсказка' src/resources/Config.yml 'Add -Dhaswellcore.language=ru'
+expect_local 'Template: английская подсказка' src/resources/Template.yml 'Add -Dhaswellcore.language=ru'
+expect_local 'Config-ru: русский заголовок' src/resources/Config-ru.yml 'Русские описания включены'
+expect_local 'Config-ru: перевод секции' src/resources/Config-ru.yml 'Примечания по настройке'
+expect_local 'Template-ru: русский заголовок' src/resources/Template-ru.yml 'Русские описания включены'
+expect_local 'Template-ru: перевод секции' src/resources/Template-ru.yml 'Шаблон сообщений'
+forbid_local 'Config-ru: без английской подсказки' src/resources/Config-ru.yml 'Add -Dhaswellcore.language=ru'
+forbid_local 'Template-ru: без английской подсказки' src/resources/Template-ru.yml 'Add -Dhaswellcore.language=ru'
+forbid_local 'Config-ru: без Setup Notes' src/resources/Config-ru.yml 'Setup Notes'
+forbid_local 'Template-ru: без Messaging Template' src/resources/Template-ru.yml 'Messaging Template'
+expect_local 'JUnit: opt-in языка' test/com/iCo/PortingSelfTest.java 'configLanguageIsExplicitOptIn'
+expect_local 'JUnit: приоритет свойств' test/com/iCo/PortingSelfTest.java 'configLanguagePriorityUsesInjectedCoreProperties'
+expect_local 'JUnit: суффикс -ru' test/com/iCo/PortingSelfTest.java 'localizedResourceNamesFollowRuSuffix'
+expect_local 'JUnit: значения YAML равны' test/com/iCo/PortingSelfTest.java 'localizedConfigResourcesKeepYamlValues'
+expect_local 'JUnit: запись RU/EN' test/com/iCo/PortingSelfTest.java 'extractWritesRussianOrEnglishConfigByProperty'
+expect_local 'JUnit: RU заголовок' test/com/iCo/PortingSelfTest.java 'Русские описания включены'
+expect_local 'JUnit: EN по умолчанию' test/com/iCo/PortingSelfTest.java 'Setup Notes'
+expect_local 'CI: RU ресурсы в JAR' .github/workflows/release.yml 'resources/Config-ru.yml'
+expect_local 'CI: Template-ru в JAR' .github/workflows/release.yml 'resources/Template-ru.yml'
+expect_local 'Документация: руководство' docs/CONFIG-LOCALIZATION.md '-Dhaswellcore.language=ru'
+expect_local 'Отчёт: AUDIT-8' AUDIT-8.md 'v7.21'
+expect_local 'COMPATIBILITY: раздел v7.21' COMPATIBILITY.md '## 13.'
+expect_local 'ANALYSIS: раздел v7.21' ANALYSIS.md '## 19.'
+expect_local 'MIGRATION: раздел v7.21' docs/MIGRATION.md 'Что изменилось в v7.21'
+expect_local 'RELEASING: версия v7.21' RELEASING.md '| `v7.21` |'
+expect_local 'COMPATIBILITY: LWC 4.6.41 в v7.21' COMPATIBILITY.md '`4.6.41`'
+
+if python3 - <<'PYV721'
+from pathlib import Path
+
+def values(path):
+    out = []
+    for line in Path(path).read_text(encoding='utf-8').splitlines():
+        if line.strip().startswith('#') or not line.strip():
+            continue
+        if ' # ' in line:
+            line = line.split(' # ', 1)[0]
+        out.append(line.rstrip())
+    return out
+
+pairs = [('Config.yml', 'Config-ru.yml'), ('Template.yml', 'Template-ru.yml')]
+for en_name, ru_name in pairs:
+    en = Path('src/resources') / en_name
+    ru = Path('src/resources') / ru_name
+    assert en.is_file() and ru.is_file(), ru_name
+    assert values(en) == values(ru), 'YAML values differ: ' + ru_name
+    text = ru.read_text(encoding='utf-8')
+    assert 'Русские описания включены' in text, 'missing RU header: ' + ru_name
+    assert 'Add -Dhaswellcore.language=ru to startup flags' not in text, 'EN hint: ' + ru_name
+    assert any('\u0400' <= ch <= '\u04ff' for ch in text), 'no Cyrillic: ' + ru_name
+for needle in ('Setup Notes', 'Controls how money', 'Messaging Template', 'Color Mapping'):
+    assert needle not in Path('src/resources/Config-ru.yml').read_text(encoding='utf-8'), needle
+    assert needle not in Path('src/resources/Template-ru.yml').read_text(encoding='utf-8'), needle
+print('localized config contract OK')
+PYV721
+then
+    ok "EN/RU конфиги: только комментарии переведены"
+else
+    fail "EN/RU конфиги: значения или переводы расходятся"
+fi
 
 if python3 .github/scripts/release-notes.py --self-test >/dev/null; then
     ok "release-notes.py: экранирование ячеек таблицы"

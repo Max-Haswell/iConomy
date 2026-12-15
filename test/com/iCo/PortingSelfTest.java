@@ -41,6 +41,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -57,7 +58,8 @@ import static org.junit.Assert.fail;
 
 /**
  * JUnit-проверки портирования, третьего (v7.16), четвёртого (v7.17),
- * пятого (v7.18), шестого (v7.19) и седьмого (v7.20) аудитов. Не требуют
+ * пятого (v7.18), шестого (v7.19), седьмого (v7.20) аудитов и
+ * локализации конфигов (v7.21). Не требуют
  * Bukkit-сервера: тестируются только чистые Java-компоненты (MiNiDB, NBT,
  * форматирование, конфигурация, слой совместимости LWC).
  */
@@ -1052,6 +1054,141 @@ public class PortingSelfTest {
         } finally {
             listOut.close();
         }
+    }
+
+
+    // -----------------------------------------------------------------
+    // Локализация генерируемых конфигов (v7.21)
+    // -----------------------------------------------------------------
+
+    @Test
+    public void configLanguageIsExplicitOptIn() {
+        Locale previousLocale = Locale.getDefault();
+        String oldCore = System.getProperty("haswellcore.language");
+        String oldLegacy = System.getProperty("haswell.language");
+        try {
+            Locale.setDefault(new Locale("ru", "RU"));
+            System.clearProperty("haswellcore.language");
+            System.clearProperty("haswell.language");
+            assertEquals("en", Common.languageFrom(null, null));
+            assertEquals("en", Common.languageFrom("  ", "  "));
+
+            System.setProperty("haswellcore.language", "ru_RU");
+            assertEquals("ru", Common.language());
+            System.setProperty("haswellcore.language", "en");
+            assertEquals("en", Common.language());
+
+            System.clearProperty("haswellcore.language");
+            System.setProperty("haswell.language", "ru");
+            assertEquals("ru", Common.language());
+        } finally {
+            if (oldCore == null) System.clearProperty("haswellcore.language");
+            else System.setProperty("haswellcore.language", oldCore);
+            if (oldLegacy == null) System.clearProperty("haswell.language");
+            else System.setProperty("haswell.language", oldLegacy);
+            Locale.setDefault(previousLocale);
+        }
+    }
+
+    @Test
+    public void configLanguagePriorityUsesInjectedCoreProperties() {
+        // inject.properties, -D и зеркалирование crucible.*/haswell.* ядро
+        // выполняет до загрузки плагинов: плагин видит обычные System properties.
+        assertEquals("ru", Common.languageFrom("ru", null));
+        assertEquals("en", Common.languageFrom("en", "ru"));
+        assertEquals("ru", Common.languageFrom(null, "ru_RU"));
+        assertEquals("en", Common.languageFrom(null, "en"));
+        assertEquals("en", Common.languageFrom(null, null));
+    }
+
+    @Test
+    public void localizedResourceNamesFollowRuSuffix() {
+        String old = System.getProperty("haswellcore.language");
+        try {
+            System.setProperty("haswellcore.language", "ru");
+            assertEquals("Config-ru.yml", Common.localizedResourceName("Config.yml"));
+            assertEquals("Template-ru.yml", Common.localizedResourceName("Template.yml"));
+            assertEquals("noextension", Common.localizedResourceName("noextension"));
+            System.setProperty("haswellcore.language", "en");
+            assertEquals("Config.yml", Common.localizedResourceName("Config.yml"));
+            assertNull(Common.localizedResourceName(null));
+        } finally {
+            if (old == null) System.clearProperty("haswellcore.language");
+            else System.setProperty("haswellcore.language", old);
+        }
+    }
+
+    @Test
+    public void localizedConfigResourcesKeepYamlValues() throws Exception {
+        assertEquals(valuesOnly(resourceText("Config.yml")),
+                valuesOnly(resourceText("Config-ru.yml")));
+        assertEquals(valuesOnly(resourceText("Template.yml")),
+                valuesOnly(resourceText("Template-ru.yml")));
+    }
+
+    @Test
+    public void extractWritesRussianOrEnglishConfigByProperty() throws Exception {
+        File russian = Files.createTempDirectory("iconomy-config-ru").toFile();
+        File english = Files.createTempDirectory("iconomy-config-en").toFile();
+        File oldDirectory = iConomy.directory;
+        String old = System.getProperty("haswellcore.language");
+        try {
+            System.setProperty("haswellcore.language", "ru");
+            iConomy.directory = russian;
+            Common.extract("Config.yml", "Template.yml");
+            String ruConfig = new String(Files.readAllBytes(
+                    new File(russian, "Config.yml").toPath()), Charset.forName("UTF-8"));
+            String ruTemplate = new String(Files.readAllBytes(
+                    new File(russian, "Template.yml").toPath()), Charset.forName("UTF-8"));
+            assertTrue(ruConfig.contains("Русские описания включены"));
+            assertTrue(ruConfig.contains("Примечания по настройке"));
+            assertFalse(ruConfig.contains("Setup Notes"));
+            assertTrue(ruTemplate.contains("Шаблон сообщений"));
+            assertFalse(ruTemplate.contains("Messaging Template"));
+
+            System.setProperty("haswellcore.language", "en");
+            iConomy.directory = english;
+            Common.extract("Config.yml", "Template.yml");
+            String enConfig = new String(Files.readAllBytes(
+                    new File(english, "Config.yml").toPath()), Charset.forName("UTF-8"));
+            assertTrue(enConfig.contains("Setup Notes"));
+            assertFalse(enConfig.contains("Примечания по настройке"));
+        } finally {
+            if (old == null) System.clearProperty("haswellcore.language");
+            else System.setProperty("haswellcore.language", old);
+            iConomy.directory = oldDirectory;
+            cleanup(russian);
+            cleanup(english);
+        }
+    }
+
+    private static String resourceText(String name) throws Exception {
+        InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
+        if (input == null)
+            throw new AssertionError("Нет ресурса " + name);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try {
+            byte[] buffer = new byte[4096];
+            int length;
+            while ((length = input.read(buffer)) != -1)
+                output.write(buffer, 0, length);
+        } finally {
+            input.close();
+        }
+        return new String(output.toByteArray(), Charset.forName("UTF-8"));
+    }
+
+    private static List<String> valuesOnly(String text) {
+        List<String> result = new ArrayList<String>();
+        for (String line : text.split("\\r\\n|\\n|\\r", -1)) {
+            if (line.trim().startsWith("#") || line.trim().isEmpty())
+                continue;
+            int comment = line.indexOf(" # ");
+            if (comment >= 0)
+                line = line.substring(0, comment);
+            result.add(line.trim());
+        }
+        return result;
     }
 
     private static final class TestHandler extends Handler {

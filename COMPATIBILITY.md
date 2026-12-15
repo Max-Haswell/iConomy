@@ -15,7 +15,7 @@
 | Проект | Ветка | Роль | Ключевая версия |
 |---|---|---|---|
 | [HaswellCore](https://github.com/Max-Haswell/HaswellCore) | `arena/26aeb1cc-crucible-haswell` | Серверное ядро: форк Crucible/Thermos, CraftBukkit + Forge для MC 1.7.10. **Содержит собственные исходники Bukkit API** (`bukkit/`) | `org.bukkit:bukkit:1.7.9-R0.3-SNAPSHOT`, CraftBukkit `v1_7_R4` |
-| [LWC](https://github.com/Max-Haswell/LWC) | `arena/8f1b5ccc-lwc` | Защита сундуков/печей; списывает деньги за защиты, проверяет права | `4.6.39`, `spigot-api:1.8.8-R0.1-SNAPSHOT`, VaultAPI 1.7 |
+| [LWC](https://github.com/Max-Haswell/LWC) | `arena/8f1b5ccc-lwc` | Защита сундуков/печей; списывает деньги за защиты, проверяет права | `4.6.41`, `spigot-api:1.8.8-R0.1-SNAPSHOT`, VaultAPI 1.7 |
 | [PermissionsEx](https://github.com/Max-Haswell/PermissionsEx) | `arena/324fa2da-permissionsex` | Права игроков/групп; реализует SuperPerms | `ru.tehkode:PermissionsEx` (`${revision}`), `bukkit:1.8.8-R0.1-SNAPSHOT` |
 
 Сам iConomy: `com.iCo`, `main: com.iCo.iConomy`, команда `/money` (алиасы `iConomy`, `iCo`),
@@ -204,14 +204,14 @@ bash .github/scripts/check-compatibility.sh
 | `v7.5` | Устранены все найденные разрывы с HaswellCore: драйверы в JAR без сетевой загрузки, безопасная работа с NBT 1.7.10/Forge, главный поток Bukkit вместо фоновых `Timer`, демон-потоки, отказ от глобальной локали и мёртвой зависимости Permissions 2.7.4, корректное отключение при ошибке БД, фикс конфигов и вечного цикла в `/money top`. |
 
 
-### Контракт LWC 4.6.39 (`v7.20`)
+### Контракт LWC 4.6.41 (обновлён в `v7.21`)
 
 В ветке LWC удалены отдельные адаптеры iConomy 5/6: теперь один
 `iConomyCurrency` выбирается по `resolvePlugin("iConomy")` и обращается к слою
 `com.iCo6.*` только через reflection. Он ожидает
 `com.iCo6.system.Accounts#get(String)`, `Account#getHoldings()`,
 `Holdings#getBalance/hasEnough/add/subtract`, `com.iCo6.iConomy#format(double)`
-и `com.iCo6.Constants$Nodes.Major.getStringList()`. В `4.6.39` адаптер читает
+и `com.iCo6.Constants$Nodes.Major.getStringList()`. В `4.6.41` адаптер читает
 список через общий `majorNameList()` и поддерживает обе формы `Nodes.Major`.
 Все перечисленные методы присутствуют в iConomy; проверки добавлены в
 [`.github/scripts/check-compatibility.sh`](.github/scripts/check-compatibility.sh).
@@ -301,3 +301,30 @@ UUID-файлов InventoryDB, знака `HoldingsUpdate.setAmount()`, null-и�
 таблица проектов, описание reflection-адаптера и remote-проверка checker.
 Проверка обязательна для каждого push и блокирует публикацию при нарушении
 контракта. Полный прогон перед `v7.20`: **0 DRIFT / 0 WARN**.
+
+
+---
+
+## 13. Локализация конфигов, закреплённая в `v7.21`
+
+Плагин повторяет контракт `HaswellCoreLang.language()`: русские описания в
+свежегенерируемых `Config.yml` и `Template.yml` включаются только явным
+`-Dhaswellcore.language=ru*` (или `inject.properties`, legacy
+`haswell.language`, зеркалируемое ядром `crucible.language`); без флага и при
+`=en` остаётся английский. Локаль JVM не учитывается. Русские ресурсы
+`Config-ru.yml` и `Template-ru.yml` отличаются от английских только
+комментариями: ключи, значения YAML, SQL-адреса и сообщения игрокам
+идентичны. Уже существующие файлы администратора не перезаписываются.
+[Подробности](docs/CONFIG-LOCALIZATION.md) и 24 группы изменений в
+[AUDIT-8.md](AUDIT-8.md).
+
+`.github/scripts/check-compatibility.sh` получил раздел «Локализация конфигов
+(v7.21)»: remote-проверку документации/кода HaswellCore, проверки
+`Common.language()`, legacy-алиаса, opt-in без `Locale.getDefault()`,
+суффикса `-ru`, fallback на английский ресурс, защиты существующих файлов,
+структурное сравнение EN/RU YAML и новые JUnit-тесты. Workflow дополнительно
+проверяет оба RU ресурса внутри итогового JAR. Заодно внешний контракт LWC
+приведён к фактической версии ветки `4.6.41` (было `4.6.39`): обновлены
+таблица проектов, заголовок контракта и две remote-проверки. Добавлено 5
+JUnit-тестов (всего 74). Локальный прогон перед `v7.21`:
+**0 DRIFT / 0 WARN**.

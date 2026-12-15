@@ -347,3 +347,29 @@ release notes, обновлённый контракт LWC 4.6.39 и разде�
 CI. Авто-релиз `v7.20` снова
 подтверждает правило из [RELEASING.md](RELEASING.md): каждый push с
 изменениями даёт новую версию.
+
+
+---
+
+## 19. Локализация генерируемых конфигов перед `v7.21`
+
+Разбирался конкретный разрыв с HaswellCore: при
+`-Dhaswellcore.language=ru` ядро переводит консоль и описания своих конфигов,
+а iConomy продолжал извлекать английские `Config.yml` и `Template.yml`.
+Сверены `docs/localization.md`, `docs/config-files.md` и
+`HaswellCoreLang.language()` внешнего ядра: приоритет у
+`haswellcore.language`, затем legacy `haswell.language`, `inject.properties`
+инжектируется в System properties до загрузки плагинов, `crucible.*`
+зеркалируется в `haswellcore.*`, а без флага всегда английский.
+
+В плагин добавлены `Common.language()/languageFrom()`,
+`localizedResourceName()`, выбор `Config-ru.yml`/`Template-ru.yml` в
+`Common.extract()` с fallback на английский и сохранением прежней атомарной
+записи. Переведены только комментарии; значения YAML и сообщения игрокам
+не изменились. 24 группы «проблема → решение → проверка» сведены в
+[AUDIT-8.md](AUDIT-8.md), руководство администратора — в
+[docs/CONFIG-LOCALIZATION.md](docs/CONFIG-LOCALIZATION.md). Добавлены 5
+JUnit-тестов (всего 74), раздел контракта CI, проверка RU ресурсов в JAR и
+обновлённые `docs/MIGRATION.md` / `RELEASING.md`. Авто-релиз `v7.21` снова
+подтверждает правило из [RELEASING.md](RELEASING.md): каждый push с
+изменениями даёт новую версию.

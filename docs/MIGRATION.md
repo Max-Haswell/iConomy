@@ -128,3 +128,20 @@ mysql -u root -p iCo < import.sql
 - Схема базы и формат `accounts.mini` не менялись; миграция с `v7.19`
   сводится к замене JAR. Перед импортом по-прежнему запускайте
   `python3 tools/import-mini.py --self-test`.
+
+
+## Что изменилось в v7.21
+
+- При первом запуске с `-Dhaswellcore.language=ru` (или тем же ключом в
+  `inject.properties`, legacy `haswell.language`, зеркалируемом
+  `crucible.language`) плагин записывает русские описания в `Config.yml` и
+  `Template.yml`. Без флага и при `=en` описания остаются английскими.
+- Переводятся только комментарии: имена ключей, значения, SQL-адреса,
+  материалы `MajorItem`/`MinorItem`, цветовые теги и сообщения игрокам в
+  `Template.yml` не меняются. Схема базы и формат `accounts.mini` не менялись.
+- Уже существующие `Config.yml` и `Template.yml` не перезаписываются. Чтобы
+  получить русский вариант на работающем сервере, сохраните копию, удалите
+  файлы и перезапустите сервер с флагом ядра.
+- Для кириллицы используйте UTF-8 (`-Dfile.encoding=UTF-8`). Подробности и
+  диагностика — в [CONFIG-LOCALIZATION.md](CONFIG-LOCALIZATION.md), полный
+  разбор — в [AUDIT-8.md](../AUDIT-8.md).

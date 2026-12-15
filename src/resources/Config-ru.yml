@@ -1,0 +1,196 @@
+# Русские описания включены флагом -Dhaswellcore.language=ru.
+# iConomy 6.0.8b
+# @author     Nijikokun <nijikokun@gmail.com>
+# @license    GPLv2
+# @copyright  Copyright AniGaiku LLC (C) 2010-2011
+##
+# Примечания по настройке
+# - Секунды
+# Таблица соответствий:
+# 1 минута = 60 секунд
+# 1 час = 1 минута * 60 = 3600 секунд
+# 1 день = 1 час * 24 = 86400 секунд
+# 1 неделя = 1 день * 7 = 604800 секунд
+# - База данных
+# Не используйте удалённые базы с бесплатных хостингов. Укажите
+# базу на своём VPS/выделенном сервере либо локальную
+# базу. Так вы избежите ошибок «timeout», «invalid settings»
+# и «cannot connect to database». Спасибо :)!
+##
+
+System:
+  Permissions:
+    Use:
+      # Требуется ли игроку право 'iConomy.holdings' для /money
+      # По умолчанию false: так меньше жалоб на то, что
+      # iConomy «не работает». Да, такие сообщения реально приходят.
+      # Если вы не хотите настраивать права, оставьте false.
+      Holdings: false
+
+  Default:
+    Currency:
+      # Major — целая часть суммы [Major].Minor
+
+      # Major ([Major].Minor): 1.00 Dollar (при Seperate — 1 Dollar)
+      Major: [ 'Dollar', 'Dollars' ]
+
+      # Minor (Major.[Minor]): 0.23 Coins (при Seperate — 0 Dollars, 23 Coins)
+      Minor: [ 'Coin', 'Coins' ]
+
+    Account:
+      # Начальный баланс нового счёта
+      Holdings: 30.0
+
+  # Управляет форматированием денег в методах
+  Formatting:
+    # Minor разрешает минорную валюту для сумм <1
+    # Пример: true — 0.23 Coins и 1.23 Dollars; false — 0.23 Dollars и 1.23 Dollars
+    Minor: false
+
+    # Seperate включает альтернативный вид суммы:
+    # вместо 1.32 будет «1 Dollar 23 Coins»
+    # !!! ВНИМАНИЕ: работает только при Minor: true !!!
+    Seperate: false                               # Пример: true — 1 Dollar, 23 Coins; false — 1.23 Dollars (только при Minor: true)
+
+    # Single включает ещё один альтернативный вид суммы.
+    # Вместо 1.23 Dollars будет показано: 1 Dollar.
+    # Для 0.23: при Minor: false — 0 Dollars, при Minor: true — 23 Coins.
+    # !!! ВНИМАНИЕ: перекрывает Seperate !!!
+    Single: false
+
+  # Записывать все денежные операции iConomy в журнал.
+  # MiniDB/InventoryDB/OrbDB -> transactions.mini; SQL -> <Table>_transactions.
+  Logging:
+    Enabled: false
+
+  # Удалять счета со стартовым балансом при загрузке
+  # ВНИМАНИЕ: удаляет все счета со стартовым балансом при КАЖДОМ запуске.
+  # По умолчанию выключено, чтобы старт HaswellCore не стирал данные игроков.
+  Purging:
+    Enabled: false
+
+  # Управляет суммой, начисляемой с заданным интервалом.
+  Interest:
+    Enabled: false
+
+    # Начислять проценты только игрокам, которые сейчас онлайн?
+    Online: true
+
+    Announce:
+      # Рассылать сообщение при начислении процентов (шаблон interest.announcement).
+      Enabled: false
+
+    Interval:
+      # Интервал задаётся в секундах; таблица часто используемых значений:
+      # 1 минута = 60 секунд
+      # 1 час = 1 минута * 60 = 3600 секунд
+      # 1 день = 1 час * 24 = 86400 секунд
+      # 1 неделя = 1 день * 7 = 604800 секунд
+      Seconds: 60
+
+    Amount:
+      # Баланс, при достижении которого начисление прекращается.
+      # 0.0 — без ограничения
+      Cutoff: 0.0
+
+      # Процент от баланса для начисления/списания (отрицательный — списание; перекрывает Min/Max)
+      # Поддерживаются оба ключа: Percent и Percentage (старые конфиги).
+      Percent: 0.0
+
+      # Диапазон: для фиксированной ставки укажите одинаковые Maximum и Minimum.
+      # Если значения разные, сумма выбирается случайно между ними.
+      # Minimum <= Maximum (раньше значения были перепутаны и давали отрицательный процент).
+      Maximum: 2
+      Minimum: 1
+
+  Database:
+    # Поддерживаемые базы данных:
+    # Flatfile, FF, mini, minidb
+    # - Все они соответствуют MiniDB
+    ##
+    # item, items, inventory, inventoryDB
+    # - Все они соответствуют InventoryDB: деньги хранятся в инвентаре
+    ##
+    # xp, exp, orb, xpdb, expdb, orbdb
+    # - Все они соответствуют ExperienceDB: баланс хранится в опыте.
+    ##
+    # mysql, mysqldb
+    # - Попытка подключения к MySQL
+    #  - Драйверы H2 / SQLite / MySQL / PostgreSQL уже упакованы в JAR:
+    #    HaswellCore не скачивает библиотеки, плагин тоже ничего не качает.
+    ##
+    # sqlite, sqlite2, sqlite3, sqlitedb
+    # - Создание и подключение к SQLite
+    ##
+    # postgre, postgreSQL, postgreDB
+    # - Попытка подключения к PostgreSQL
+    Type: 'minidb'
+
+    # Эти параметры относятся только к InventoryDB.
+    #
+    # InventoryDB — это «физические деньги».
+    # Они не пишутся в базу: баланс основан на инвентаре игрока
+    # и двух предметах, указанных ниже.
+    #
+    # MajorItem / MinorItem — материалы «физических» денег.
+    # Имена работают на 1.7.9 и 1.13+; числа 266/265 из старых конфигов
+    # тоже читаются как legacy-фолбэк.
+    MajorItem: GOLD_INGOT
+    MinorItem: IRON_INGOT
+
+    # Имя таблицы/базы; по умолчанию iConomy
+    Table: 'iConomy'
+
+    # URL нужен только для SQL-баз
+    ##
+    # Укажите полный путь к папке iConomy.
+    # (Mine) G:\MineCraft\plugins\iConomy\
+    # У вас путь будет другим, но выглядеть будет примерно так.
+    ##
+    # [H2DB Default] h2:path/to/iConomy/folder/iConomy;AUTO_RECONNECT=TRUE
+    # [SQLite Default] sqlite:path/to/iConomy/folder/iConomy.db
+    ##
+    # Серверные базы используют адрес вида ip:port.
+    # ip
+    # - сетевой адрес сервера
+    # - для IPv6 обычно в квадратных скобках [::1]
+    # port
+    # - порт, на котором слушает база
+    # - по умолчанию: 3306 для MySQL, 5432 для PostgreSQL
+    ##
+    # [MySQL Default] mysql://localhost:3306/iConomy
+    # [Postgre Default] postgresql://localhost:5740/iConomy
+    URL: 'mysql://localhost:3306/iConomy'
+
+    # Логин и пароль для серверных баз
+    Username: 'root'
+    Password: ''
+
+    ##############################################################
+    # !!! Это НЕ настройки основной базы !!!
+    ##############################################################
+    # Конверсия переносит старую базу 5.x в формат 6.x
+    # Параметр All сейчас не используется.
+    ##############################################################
+    # URL используется только для MySQL; H2DB его игнорирует.
+    ##############################################################
+    Conversion:
+      # Включите для конверсии, после неё верните false!
+      Enabled: false
+
+      # Тип старой базы: H2DB или MySQL
+      Type: 'H2DB'
+
+      # Таблица старой базы
+      Table: 'iConomy'
+
+      # URL старой базы без имени таблицы.
+      URL: 'mysql://localhost:3306'
+
+      # Логин / пароль
+      # H2DB не использует; только MySQL.
+      Username: 'root'
+      Password: ''
+
+      # Сейчас не используется.
+      All: true
