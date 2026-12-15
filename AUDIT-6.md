@@ -216,6 +216,8 @@
 
 ## 36. Manager.read() терял весь файл из-за одного битого UTF-8 байта
 
+> Обновление v7.25: вместо замены повреждённых байтов загрузка теперь безопасно отклоняется, чтобы последующая запись не изменила исходные данные.
+
 - **Найденная проблема:** Files.readAllLines() бросает MalformedInputException; Mini.read() получал false и раньше стирал accounts.mini пустым образом.
 - **Как бы решили:** Читать bytes, собирать строку с заменой невалидных символов и разбивать её по переводам строк без изменения состояния.
 - **Изменено и проверено:** `src/com/iCo/IO/mini/file/Manager.java`; JUnit managerToleratesInvalidUtf8 и miniReadFailureDoesNotEraseFile; проверка контракта private List<String> readLines.

@@ -326,22 +326,10 @@ public final class Manager {
         return true;
     }
 
-    /**
-     * Чтение без изменения состояния этого Manager: Files.readAllLines()
-     * бросает MalformedInputException на любом повреждённом байте, а новый
-     * String заменяет его, сохраняя остальные счета. Всегда UTF-8.
-     */
+    /** Повреждённый UTF-8 нельзя исправлять подстановкой: последующая запись
+     * иначе необратимо заменит исходные байты и может смешать имена счетов. */
     private List<String> readLines(String directory, String file) throws IOException {
-        String text = new String(Files.readAllBytes(
-                new File(directory, file).toPath()), Charset.forName("UTF-8"));
-        String[] read = text.split("\\r\\n|\\n|\\r", -1);
-        int limit = read.length;
-        if(limit > 0 && read[limit - 1].isEmpty())
-            limit--;
-        List<String> result = new ArrayList<String>();
-        for(int i = 0; i < limit; i++)
-            result.add(read[i]);
-        return result;
+        return Files.readAllLines(new File(directory, file).toPath(), Charset.forName("UTF-8"));
     }
 
     public boolean write(Object data) {

@@ -309,6 +309,18 @@ public class InventoryDB {
         return balance;
     }
 
+    /** Не переписываем неизвестный или повреждённый список предметов. */
+    private static boolean validInventoryTag(Tag tag) {
+        if(!(tag instanceof ListTag)) return false;
+        ListTag<?> list = (ListTag<?>) tag;
+        if(list.getType() != CompoundTag.class
+                && !(list.getValue().isEmpty() && list.getType() == com.iCo.util.nbt.EndTag.class))
+            return false;
+        for(Object item : list.getValue())
+            if(!(item instanceof CompoundTag)) return false;
+        return true;
+    }
+
     private boolean writeBalance(File file, String name, CompoundTag root, double balance) {
         if(!Common.isFinite(balance) || balance < 0.0) {
             Common.warn("[iCo/InvDB] некорректный баланс " + balance
@@ -323,10 +335,12 @@ public class InventoryDB {
             return false;
         }
 
-        ListTag inventory = null;
         Tag inventoryTag = root.getValue().get("Inventory");
-        if (inventoryTag instanceof ListTag)
-            inventory = (ListTag) inventoryTag;
+        if(!validInventoryTag(inventoryTag)) {
+            Common.warn("[iCo/InvDB] некорректный Inventory у " + name + "; файл не изменён");
+            return false;
+        }
+        ListTag inventory = (ListTag) inventoryTag;
 
         List<CompoundTag> items = new ArrayList<CompoundTag>();
         boolean[] occupied = new boolean[MAIN_INVENTORY_SLOTS];

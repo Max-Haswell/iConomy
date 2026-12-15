@@ -798,7 +798,7 @@ public class PortingSelfTest {
     }
 
     @Test
-    public void managerToleratesInvalidUtf8() throws Exception {
+    public void managerRejectsInvalidUtf8() throws Exception {
         File directory = Files.createTempDirectory("iconomy-bad-utf8").toFile();
         try {
             File file = new File(directory, "accounts.mini");
@@ -807,9 +807,8 @@ public class PortingSelfTest {
                     (byte) 0xFF, 'X', '\n'
             });
             Manager manager = new Manager(directory.getPath(), "accounts.mini", false);
-            assertTrue(manager.read());
-            assertEquals("Bob balance:1", manager.getLines().get(0));
-            assertEquals(2, manager.getLines().size());
+            assertFalse(manager.read());
+            assertTrue(manager.getLines().isEmpty());
         } finally {
             cleanup(directory);
         }
@@ -1323,6 +1322,58 @@ public class PortingSelfTest {
             assertTrue(expected.getMessage().contains("TAG_End"));
         } finally {
             out.close();
+        }
+    }
+
+    @Test
+    public void malformedMiniUtf8DoesNotOverwriteOriginal() throws Exception {
+        File dir = Files.createTempDirectory("iconomy-invalid-utf8").toFile();
+        File file = new File(dir, "accounts.mini");
+        byte[] invalid = new byte[] { 'a', (byte) 0xc3, (byte) 0x28, '\n' };
+        try {
+            Files.write(file.toPath(), invalid);
+            try {
+                new Mini(dir.getPath(), "accounts.mini");
+                fail("Повреждённый UTF-8 должен блокировать загрузку");
+            } catch (IllegalStateException expected) { }
+            assertTrue(Arrays.equals(invalid, Files.readAllBytes(file.toPath())));
+        } finally {
+            cleanup(dir);
+        }
+    }
+
+    @Test
+    public void inventoryValidationRejectsUnexpectedTypes() throws Exception {
+        java.lang.reflect.Method check = com.iCo.IO.InventoryDB.class
+                .getDeclaredMethod("validInventoryTag", Tag.class);
+        check.setAccessible(true);
+        assertEquals(Boolean.FALSE, check.invoke(null, new Object[] { null }));
+        assertEquals(Boolean.FALSE, check.invoke(null, new StringTag("Inventory", "bad")));
+        assertEquals(Boolean.FALSE, check.invoke(null, new ListTag<StringTag>("Inventory",
+                StringTag.class, Collections.singletonList(new StringTag("", "bad")))));
+        assertEquals(Boolean.TRUE, check.invoke(null, new ListTag<CompoundTag>("Inventory",
+                CompoundTag.class, Collections.<CompoundTag>emptyList())));
+        assertEquals(Boolean.TRUE, check.invoke(null, new ListTag<com.iCo.util.nbt.EndTag>("Inventory",
+                com.iCo.util.nbt.EndTag.class, Collections.<com.iCo.util.nbt.EndTag>emptyList())));
+    }
+
+    @Test
+    public void invalidInventoryDoesNotOverwritePlayerFile() throws Exception {
+        File dir = Files.createTempDirectory("iconomy-invalid-inventory").toFile();
+        File file = new File(dir, "player.dat");
+        byte[] original = new byte[] { 1, 2, 3, 4 };
+        try {
+            Files.write(file.toPath(), original);
+            Map<String, Tag> values = new LinkedHashMap<String, Tag>();
+            values.put("Inventory", new StringTag("Inventory", "unexpected"));
+            CompoundTag root = new CompoundTag("", values);
+            java.lang.reflect.Method write = com.iCo.IO.InventoryDB.class.getDeclaredMethod(
+                    "writeBalance", File.class, String.class, CompoundTag.class, Double.TYPE);
+            write.setAccessible(true);
+            assertEquals(Boolean.FALSE, write.invoke(new com.iCo.IO.InventoryDB(), file, "player", root, 10.0));
+            assertTrue(Arrays.equals(original, Files.readAllBytes(file.toPath())));
+        } finally {
+            cleanup(dir);
         }
     }
 
