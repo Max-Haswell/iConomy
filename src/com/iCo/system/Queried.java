@@ -667,6 +667,32 @@ public class Queried {
         return setBalance(name, balance, "setBalance", true);
     }
 
+    /** SQL CAS: не затирает баланс, изменённый после чтения вызывающим кодом. */
+    public static boolean compareAndSetSqlBalance(String name, double expected, double balance) {
+        if(name == null || name.trim().isEmpty() || !Common.isFinite(expected)
+                || !Common.isFinite(balance) || iConomy.Database == null
+                || !iConomy.Database.isSQL())
+            return false;
+        Connection c = null;
+        boolean changed = false;
+        try {
+            c = iConomy.Database.getConnection();
+            changed = new QueryRunner().update(c, "UPDATE " + table()
+                    + " SET balance=? WHERE username=? AND balance=?",
+                    balance, name.toLowerCase(Locale.US), expected) == 1;
+        } catch (SQLException ex) {
+            Common.warn("[iCo] Ошибка условного изменения баланса: " + ex);
+        } finally {
+            if(c != null) try { DbUtils.close(c); }
+            catch(SQLException ex) { Common.warn("[iCo] Ошибка закрытия соединения: " + ex); }
+        }
+        if(changed) {
+            fire(new HoldingsSet(name, balance));
+            logBalanceChange("setBalance", name, expected, balance);
+        }
+        return changed;
+    }
+
     /** Изменение баланса без отдельной записи в журнал (журнал пишет вызывающий). */
     static boolean setBalanceQuietly(String name, double balance) {
         return setBalance(name, balance, "setBalance", false);

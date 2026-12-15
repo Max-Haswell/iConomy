@@ -231,15 +231,19 @@ public final class VaultBridge {
 
         Account holder = accounts.get(account);
         double balance = holder.getHoldings().getBalance().doubleValue();
-        if(name.equals("withdrawPlayer") && !holder.getHoldings().hasEnough(amount))
+        if(name.equals("withdrawPlayer") && balance < amount)
             return response(responseClass, 0.0, balance, 1, "iConomy: недостаточно средств");
 
         double updated = name.equals("withdrawPlayer") ? balance - amount : balance + amount;
         if(!Common.isFinite(updated))
             return response(responseClass, 0.0, balance, 1, "iConomy: переполнение баланса");
 
-        if(!Queried.setBalanceChecked(account, updated))
-            return response(responseClass, 0.0, balance, 1, "iConomy: не удалось записать баланс");
+        boolean saved = iConomy.Database != null && iConomy.Database.isSQL()
+                ? Queried.compareAndSetSqlBalance(account, balance, updated)
+                : Queried.setBalanceChecked(account, updated);
+        if(!saved)
+            return response(responseClass, 0.0, balance, 1,
+                    "iConomy: не удалось записать баланс или он изменился; повторите операцию");
         return response(responseClass, amount, updated, 0, null);
     }
 

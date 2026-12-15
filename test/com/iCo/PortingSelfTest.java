@@ -1437,6 +1437,75 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    public void sqlCompareAndSetRejectsStaleBalance() throws Exception {
+        Database oldDatabase = iConomy.Database;
+        Object oldTable = Constants.Nodes.DatabaseTable.getValue();
+        Object oldLogging = Constants.Nodes.Logging.getValue();
+        Database testDatabase = null;
+        try {
+            Constants.Nodes.DatabaseTable.setValue("iConomy");
+            Constants.Nodes.Logging.setValue(false);
+            testDatabase = new Database("H2DB", "h2:mem:cas_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1", "sa", "sa");
+            iConomy.Database = testDatabase;
+            Queried.reset();
+            java.sql.Connection connection = testDatabase.getConnection();
+            try {
+                java.sql.Statement statement = connection.createStatement();
+                try {
+                    statement.execute("CREATE TABLE iConomy (username VARCHAR(32) PRIMARY KEY, balance DECIMAL(64,2))");
+                    statement.execute("INSERT INTO iConomy VALUES ('alice', 10.00)");
+                    // Имитируем независимую запись после чтения 10.00.
+                    statement.execute("UPDATE iConomy SET balance=15.00 WHERE username='alice'");
+                } finally { statement.close(); }
+            } finally { connection.close(); }
+            assertFalse(Queried.compareAndSetSqlBalance("Alice", 10.0, 12.0));
+            assertTrue(Queried.compareAndSetSqlBalance("Alice", 15.0, 17.0));
+            connection = testDatabase.getConnection();
+            try {
+                java.sql.Statement statement = connection.createStatement();
+                try {
+                    java.sql.ResultSet rows = statement.executeQuery("SELECT balance FROM iConomy WHERE username='alice'");
+                    try { assertTrue(rows.next()); assertEquals(17.0, rows.getDouble(1), 0.0); }
+                    finally { rows.close(); }
+                } finally { statement.close(); }
+            } finally { connection.close(); }
+            assertFalse(Queried.compareAndSetSqlBalance("missing", 17.0, 20.0));
+            assertFalse(Queried.compareAndSetSqlBalance("alice", Double.NaN, 20.0));
+            assertTrue(Queried.compareAndSetSqlBalance("alice", 17.0, 50.0));
+            final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(2);
+            final java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.atomic.AtomicInteger successes = new java.util.concurrent.atomic.AtomicInteger();
+            final java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            Runnable racer = new Runnable() {
+                public void run() {
+                    try {
+                        ready.countDown();
+                        start.await();
+                        if(Queried.compareAndSetSqlBalance("alice", 50.0, 51.0))
+                            successes.incrementAndGet();
+                    } catch (Throwable ex) { failure.compareAndSet(null, ex); }
+                }
+            };
+            Thread first = new Thread(racer);
+            Thread second = new Thread(racer);
+            first.setDaemon(true); second.setDaemon(true);
+            first.start(); second.start();
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            first.join(10000); second.join(10000);
+            assertFalse(first.isAlive()); assertFalse(second.isAlive());
+            assertNull(failure.get());
+            assertEquals(1, successes.get());
+        } finally {
+            if(testDatabase != null) testDatabase.close();
+            iConomy.Database = oldDatabase;
+            Constants.Nodes.DatabaseTable.setValue(oldTable);
+            Constants.Nodes.Logging.setValue(oldLogging);
+            Queried.reset();
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)

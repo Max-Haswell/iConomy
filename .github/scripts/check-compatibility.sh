@@ -328,6 +328,8 @@ expect_local "события Holdings идут через fire()" "src/com/iCo/s
 expect_local "перевод идёт через fire()" "src/com/iCo/system/Queried.java" "fire(debit);"
 forbid_local "Holdings не вызывает Bukkit напрямую" "src/com/iCo/system/Holdings.java" "getPluginManager().callEvent"
 expect_local "единая проверка конечных сумм" "src/com/iCo/util/Common.java" "public static boolean isFinite(double"
+expect_local 'SQL CAS: условие исходного баланса' src/com/iCo/system/Queried.java 'SET balance=? WHERE username=? AND balance=?'
+expect_local 'Vault: SQL CAS' src/com/iCo/util/VaultBridge.java 'Queried.compareAndSetSqlBalance(account, balance, updated)'
 expect_local "setBalance отклоняет NaN/Infinity" "src/com/iCo/system/Queried.java" "!Common.isFinite(balance)"
 expect_local "LIMIT /money top ограничен" "src/com/iCo/system/Queried.java" "Common.boundedTop(amount)"
 expect_local "статус плоских БД читается из MiniDB" "src/com/iCo/system/Queried.java" "return miniStatus(name);"
