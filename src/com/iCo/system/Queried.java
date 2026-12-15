@@ -728,25 +728,56 @@ public class Queried {
         }
     }
 
+    /** Одна SQL-запись: при неоднозначном счёте или нескольких строках — откат. */
+    private static boolean updateSingleSqlBalance(String name, double balance, Double expected) {
+        Connection c = null;
+        boolean autocommit = true;
+        try {
+            c = iConomy.Database.getConnection();
+            autocommit = c.getAutoCommit();
+            c.setAutoCommit(false);
+            QueryRunner run = new QueryRunner();
+            String t = table();
+            String username = name.toLowerCase(Locale.US);
+            Boolean unique = run.query(c, "SELECT username FROM " + t + " WHERE username=?",
+                    new ResultSetHandler<Boolean>() {
+                        public Boolean handle(ResultSet rs) throws SQLException {
+                            return Boolean.valueOf(rs.next() && !rs.next());
+                        }
+                    }, username);
+            if(!unique.booleanValue()) {
+                c.rollback();
+                return false;
+            }
+            int count = expected == null
+                    ? run.update(c, "UPDATE " + t + " SET balance=? WHERE username=?", balance, username)
+                    : run.update(c, "UPDATE " + t + " SET balance=? WHERE username=? AND balance=?", balance, username, expected);
+            if(count != 1) {
+                c.rollback();
+                return false;
+            }
+            c.commit();
+            return true;
+        } catch(SQLException ex) {
+            Common.warn("[iCo] Ошибка изменения SQL-баланса: " + ex);
+            if(c != null) try { c.rollback(); } catch(SQLException ignored) { }
+            return false;
+        } finally {
+            if(c != null) {
+                try { c.setAutoCommit(autocommit); } catch(SQLException ignored) { }
+                try { DbUtils.close(c); }
+                catch(SQLException ex) { Common.warn("[iCo] Ошибка закрытия соединения: " + ex); }
+            }
+        }
+    }
+
     /** SQL CAS: не затирает баланс, изменённый после чтения вызывающим кодом. */
     public static boolean compareAndSetSqlBalance(String name, double expected, double balance) {
         if(name == null || name.trim().isEmpty() || !Common.isFinite(expected)
                 || !Common.isFinite(balance) || iConomy.Database == null
                 || !iConomy.Database.isSQL())
             return false;
-        Connection c = null;
-        boolean changed = false;
-        try {
-            c = iConomy.Database.getConnection();
-            changed = new QueryRunner().update(c, "UPDATE " + table()
-                    + " SET balance=? WHERE username=? AND balance=?",
-                    balance, name.toLowerCase(Locale.US), expected) == 1;
-        } catch (SQLException ex) {
-            Common.warn("[iCo] Ошибка условного изменения баланса: " + ex);
-        } finally {
-            if(c != null) try { DbUtils.close(c); }
-            catch(SQLException ex) { Common.warn("[iCo] Ошибка закрытия соединения: " + ex); }
-        }
+        boolean changed = updateSingleSqlBalance(name, balance, Double.valueOf(expected));
         if(changed) {
             fire(new HoldingsSet(name, balance));
             logBalanceChange("setBalance", name, expected, balance);
@@ -827,24 +858,7 @@ public class Queried {
             if(changed)
                 database.update();
         } else {
-            try {
-                QueryRunner run = new QueryRunner();
-                Connection c = iConomy.Database.getConnection();
-
-                try{
-                    String t = table();
-                    int update = run.update(c, "UPDATE " + t
-                            + " SET balance=? WHERE username=?",
-                            balance, name.toLowerCase(Locale.US));
-                    changed = update > 0;
-                } catch (SQLException ex) {
-                    Common.warn("[iCo] Error issueing SQL query: " + ex);
-                } finally {
-                    DbUtils.close(c);
-                }
-            } catch (SQLException ex) {
-                Common.warn("[iCo] Database Error: " + ex);
-            }
+            changed = updateSingleSqlBalance(name, balance, null);
         }
 
         if(changed) {

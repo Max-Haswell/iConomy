@@ -2017,6 +2017,56 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    public void sqlBalanceWritesRejectDuplicateAccountsWithoutMutation() throws Exception {
+        Database oldDatabase = iConomy.Database;
+        Object oldTable = Constants.Nodes.DatabaseTable.getValue();
+        Object oldLogging = Constants.Nodes.Logging.getValue();
+        Database db = null;
+        try {
+            Constants.Nodes.DatabaseTable.setValue("iConomy");
+            Constants.Nodes.Logging.setValue(false);
+            db = new Database("H2DB", "h2:mem:singlebalance_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1", "sa", "sa");
+            iConomy.Database = db;
+            Queried.reset();
+            java.sql.Connection c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    st.execute("CREATE TABLE iConomy (username VARCHAR(32), balance DOUBLE, status INT, uuid VARCHAR(36))");
+                    st.execute("INSERT INTO iConomy VALUES ('equal', 10, 0, NULL), ('equal', 10, 0, NULL), ('different', 10, 0, NULL), ('different', 15, 0, NULL), ('alice', 10, 0, NULL), ('nullbalance', NULL, 0, NULL)");
+                } finally { st.close(); }
+            } finally { c.close(); }
+            assertFalse(Queried.compareAndSetSqlBalance("equal", 10.0, 99.0));
+            assertFalse(Queried.compareAndSetSqlBalance("different", 10.0, 99.0));
+            assertFalse(Queried.setBalanceChecked("equal", 99.0));
+            assertFalse(Queried.setBalanceChecked("different", 99.0));
+            assertFalse(Queried.compareAndSetSqlBalance("alice", 9.0, 20.0));
+            assertTrue(Queried.compareAndSetSqlBalance("alice", 10.0, 20.0));
+            assertTrue(Queried.setBalanceChecked("alice", 25.0));
+            // Явная установка может исправить NULL, в отличие от арифметики по снимку.
+            assertTrue(Queried.setBalanceChecked("nullbalance", 5.0));
+            c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    java.sql.ResultSet rows = st.executeQuery("SELECT COUNT(*) FROM iConomy WHERE (username='equal' AND balance=10) OR (username='different' AND balance IN (10,15))");
+                    try { assertTrue(rows.next()); assertEquals(4, rows.getInt(1)); } finally { rows.close(); }
+                    rows = st.executeQuery("SELECT balance FROM iConomy WHERE username='alice'");
+                    try { assertTrue(rows.next()); assertEquals(25.0, rows.getDouble(1), 0.0); } finally { rows.close(); }
+                    rows = st.executeQuery("SELECT balance FROM iConomy WHERE username='nullbalance'");
+                    try { assertTrue(rows.next()); assertEquals(5.0, rows.getDouble(1), 0.0); } finally { rows.close(); }
+                } finally { st.close(); }
+            } finally { c.close(); }
+        } finally {
+            if(db != null) db.close();
+            iConomy.Database = oldDatabase;
+            Constants.Nodes.DatabaseTable.setValue(oldTable);
+            Constants.Nodes.Logging.setValue(oldLogging);
+            Queried.reset();
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)

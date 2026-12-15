@@ -339,6 +339,8 @@ expect_local "события Holdings идут через fire()" "src/com/iCo/s
 expect_local "перевод идёт через fire()" "src/com/iCo/system/Queried.java" "fire(debit);"
 forbid_local "Holdings не вызывает Bukkit напрямую" "src/com/iCo/system/Holdings.java" "getPluginManager().callEvent"
 expect_local "единая проверка конечных сумм" "src/com/iCo/util/Common.java" "public static boolean isFinite(double"
+expect_local 'SQL: транзакционное обновление одного счёта' src/com/iCo/system/Queried.java 'private static boolean updateSingleSqlBalance('
+expect_local 'SQL: неоднозначное обновление откатывается' src/com/iCo/system/Queried.java 'if(count != 1) {'
 expect_local 'SQL CAS: условие исходного баланса' src/com/iCo/system/Queried.java 'SET balance=? WHERE username=? AND balance=?'
 expect_local 'Holdings: единое чтение SQL-снимка' src/com/iCo/system/Holdings.java 'Queried.readSqlBalanceSnapshot(name)'
 expect_local 'Holdings: проверка SQL-снимка' src/com/iCo/system/Holdings.java 'Queried.applySqlSnapshot(name, balance, result, existed)'
