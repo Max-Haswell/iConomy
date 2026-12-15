@@ -123,6 +123,9 @@ jobs:
       - name: Import utility self-test
         run: python3 tools/import-mini.py --self-test
 
+      - name: Release notes generator self-test
+        run: python3 .github/scripts/release-notes.py --self-test
+
       - name: Build JAR and run tests
         env:
           V: ${{ steps.version.outputs.version }}

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import com.iCo.util.Common;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -83,8 +84,10 @@ public class Constants {
         public Integer getInteger() {
             if(value == null)
                 return 0;
-            if(value instanceof Number)
-                return ((Number) value).intValue();
+            if(value instanceof Number) {
+                double parsed = ((Number) value).doubleValue();
+                return Common.isFinite(parsed) ? ((Number) value).intValue() : 0;
+            }
             try {
                 return Integer.valueOf(String.valueOf(value));
             } catch (NumberFormatException ex) {
@@ -95,11 +98,13 @@ public class Constants {
         public Double getDouble() {
             if(value == null)
                 return 0.0;
-            if(value instanceof Number)
-                return ((Number) value).doubleValue();
+            if(value instanceof Number) {
+                double parsed = ((Number) value).doubleValue();
+                return Common.isFinite(parsed) ? parsed : 0.0;
+            }
             try {
                 double parsed = Double.parseDouble(String.valueOf(value));
-                return com.iCo.util.Common.isFinite(parsed) ? parsed : 0.0;
+                return Common.isFinite(parsed) ? parsed : 0.0;
             } catch (NumberFormatException ex) {
                 return 0.0;
             }
@@ -108,8 +113,10 @@ public class Constants {
         public Long getLong() {
             if(value == null)
                 return 0L;
-            if(value instanceof Number)
-                return ((Number) value).longValue();
+            if(value instanceof Number) {
+                double parsed = ((Number) value).doubleValue();
+                return Common.isFinite(parsed) ? ((Number) value).longValue() : 0L;
+            }
             try {
                 return Long.valueOf(String.valueOf(value));
             } catch (NumberFormatException ex) {

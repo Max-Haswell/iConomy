@@ -156,7 +156,7 @@ public class InventoryDB {
 
     /** @return false, если баланс физически изменить не удалось. */
     public boolean setBalance(String name, double balance) {
-        Player player = iConomy.Server.getPlayer(name);
+        Player player = iConomy.Server == null ? null : iConomy.Server.getPlayer(name);
 
         if (player != null && player.isOnline()) {
             ItemStack[] stacks = player.getInventory().getContents().clone();
@@ -183,7 +183,7 @@ public class InventoryDB {
     }
 
     public double getBalance(String name) {
-        Player player = iConomy.Server.getPlayer(name);
+        Player player = iConomy.Server == null ? null : iConomy.Server.getPlayer(name);
 
         if (player != null && player.isOnline())
             return getBalance(player.getInventory().getContents());
@@ -337,16 +337,18 @@ public class InventoryDB {
                     continue;
 
                 CompoundTag item = (CompoundTag) entry;
+                int slot = itemSlot(item);
                 Material id = itemMaterial(item);
 
-                // Старую валюту убираем; ВСЁ остальное (включая вложенный tag
-                // с чарами/лором/данными модов и слоты брони) оставляем как есть.
-                if (id == major || id == minor)
+                // Старую валюту убираем только из основного инвентаря: предметы
+                // в слотах брони/offhand/модов не считаются деньгами и должны
+                // остаться в players/*.dat без изменений.
+                if ((id == major || id == minor)
+                        && slot >= 0 && slot < MAIN_INVENTORY_SLOTS)
                     continue;
 
                 items.add(item);
 
-                int slot = itemSlot(item);
                 if (slot >= 0 && slot < occupied.length)
                     occupied[slot] = true;
             }
@@ -415,10 +417,19 @@ public class InventoryDB {
             try {
                 move(tmp.toPath(), file.toPath());
             } catch (IOException ex) {
-                if (backup.exists())
-                    move(backup.toPath(), file.toPath());
+                boolean restored = false;
+                if (backup.exists()) {
+                    try {
+                        move(backup.toPath(), file.toPath());
+                        restored = true;
+                    } catch (IOException restore) {
+                        Common.warn("[iCo/InvDB] не удалось восстановить " + file
+                                + " из backup: " + restore);
+                    }
+                }
                 Common.warn("[iCo/InvDB] не удалось записать " + file
-                        + "; исходный файл восстановлен из backup");
+                        + (restored ? "; исходный файл восстановлен из backup"
+                                    : "; исходный файл остался в " + backup));
                 return false;
             }
 
@@ -551,7 +562,8 @@ public class InventoryDB {
             }
         }
 
-        if (balance > 0)
+        // Хвост double (0.29 - 0.01 * 29) не должен считаться неразмещённой суммой.
+        if (balance > 0.0000001)
             throw new RuntimeException("Unable to set balance, inventory is overfull");
     }
 

@@ -202,17 +202,9 @@ public class Messaging {
                     i++;
                     continue;
                 }
-                if(code == 'x') {
-                    // §x§R§R§G§G§B§B: в консоли весь hex-цвет просто убираем.
-                    int consumed = 2;
-                    int pos = i + 2;
-                    for(int n = 0; n < 6 && pos + 1 < text.length(); n++) {
-                        if(text.charAt(pos) != '\u00A7')
-                            break;
-                        consumed += 2;
-                        pos += 2;
-                    }
-                    i += consumed - 1;
+                if(code == 'x' && hasHexColor(text, i)) {
+                    // §x§R§R§G§G§B§B: удаляем только ПОЛНУЮ hex-последовательность.
+                    i += 13;
                     continue;
                 }
                 int index = Character.digit(code, 16);
@@ -229,6 +221,16 @@ public class Messaging {
             out.append(c);
         }
         return out.append("\033[0m").toString();
+    }
+
+    /** Неполный hex (&x&f&0) должен разбираться как обычные цветовые коды. */
+    private static boolean hasHexColor(String text, int start) {
+        if(start + 13 >= text.length())
+            return false;
+        for(int n = 0; n < 6; n++)
+            if(text.charAt(start + 2 + n * 2) != '\u00A7')
+                return false;
+        return true;
     }
 
     /**
@@ -333,7 +335,8 @@ public class Messaging {
      * @param message The message to be sent.
      */
     public static void send(Player player, String message) {
-        player.sendMessage(parse(message, false));
+        if(player != null)
+            player.sendMessage(parse(message, false));
     }
 
     /**
@@ -348,8 +351,9 @@ public class Messaging {
      * @param message The message to be sent.
      */
     public static void send(CommandSender sender, String message) {
-        sender.sendMessage(parse(message,
-                iConomy.TerminalSupport && !(sender instanceof Player)));
+        if(sender != null)
+            sender.sendMessage(parse(message,
+                    iConomy.TerminalSupport && !(sender instanceof Player)));
     }
 
     /**

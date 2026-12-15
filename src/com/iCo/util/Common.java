@@ -8,6 +8,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.Reader;
 import java.io.StringWriter;
 import java.io.Writer;
@@ -234,10 +235,7 @@ public class Common {
                 temporary = File.createTempFile("." + name + "-", ".tmp", iConomy.directory);
                 FileOutputStream output = new FileOutputStream(temporary);
                 try {
-                    byte[] buf = new byte[8192];
-                    int length;
-                    while ((length = input.read(buf)) > 0)
-                        output.write(buf, 0, length);
+                    copy(input, output);
                 } finally {
                     output.close();
                 }
@@ -261,6 +259,20 @@ public class Common {
                     Common.warn("[iCo] Не удалось удалить временный файл " + temporary);
             }
         }
+    }
+
+    /** InputStream.read() вправе вернуть 0 до EOF; это не конец ресурса. */
+    public static long copy(InputStream input, OutputStream output) throws IOException {
+        byte[] buf = new byte[8192];
+        long copied = 0L;
+        int length;
+        while ((length = input.read(buf)) != -1) {
+            if(length > 0) {
+                output.write(buf, 0, length);
+                copied += length;
+            }
+        }
+        return copied;
     }
 
     public static String resourceToString(String name) {

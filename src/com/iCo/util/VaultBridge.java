@@ -46,7 +46,7 @@ public final class VaultBridge {
             final iConomy target = plugin;
             InvocationHandler handler = new InvocationHandler() {
                 public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-                    return handle(target, method, args, responseClass);
+                    return handle(proxy, target, method, args, responseClass);
                 }
             };
             provider = Proxy.newProxyInstance(economyClass.getClassLoader(),
@@ -85,8 +85,8 @@ public final class VaultBridge {
         }
     }
 
-    private static Object handle(iConomy plugin, Method method, Object[] args, Class<?> responseClass)
-            throws Exception {
+    private static Object handle(Object proxy, iConomy plugin, Method method,
+                                 Object[] args, Class<?> responseClass) throws Exception {
         String name = method.getName();
 
         if(name.equals("isEnabled"))
@@ -114,13 +114,22 @@ public final class VaultBridge {
         if(name.equals("createPlayerAccount"))
             return createAccount(args);
         if(name.equals("hashCode"))
-            return Integer.valueOf(System.identityHashCode(provider));
+            return Integer.valueOf(identityHash(proxy));
         if(name.equals("equals"))
-            return Boolean.valueOf(args != null && args.length == 1 && args[0] == provider);
+            return Boolean.valueOf(sameProxy(proxy, args));
         if(name.equals("toString"))
             return "iConomy Vault Economy bridge";
 
         return defaultValue(method.getReturnType());
+    }
+
+    /** Identity прокси, а не статического поля: после unregister поле уже null. */
+    public static int identityHash(Object proxy) {
+        return System.identityHashCode(proxy);
+    }
+
+    public static boolean sameProxy(Object proxy, Object[] args) {
+        return args != null && args.length == 1 && args[0] == proxy;
     }
 
     private static String currency(Constants.Nodes node, int index, String fallback) {
@@ -215,8 +224,9 @@ public final class VaultBridge {
         boolean exists = accounts.exists(account);
         if(name.equals("withdrawPlayer") && !exists)
             return response(responseClass, 0.0, 0.0, 1, "iConomy: счёт не существует");
-        if(!exists)
-            accounts.create(account);
+        if(!exists && (!accounts.create(account) || !accounts.exists(account)))
+            return response(responseClass, 0.0, 0.0, 1,
+                    "iConomy: не удалось создать счёт");
 
         Account holder = accounts.get(account);
         double balance = holder.getHoldings().getBalance().doubleValue();

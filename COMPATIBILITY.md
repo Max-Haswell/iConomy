@@ -15,7 +15,7 @@
 | Проект | Ветка | Роль | Ключевая версия |
 |---|---|---|---|
 | [HaswellCore](https://github.com/Max-Haswell/HaswellCore) | `arena/26aeb1cc-crucible-haswell` | Серверное ядро: форк Crucible/Thermos, CraftBukkit + Forge для MC 1.7.10. **Содержит собственные исходники Bukkit API** (`bukkit/`) | `org.bukkit:bukkit:1.7.9-R0.3-SNAPSHOT`, CraftBukkit `v1_7_R4` |
-| [LWC](https://github.com/Max-Haswell/LWC) | `arena/8f1b5ccc-lwc` | Защита сундуков/печей; списывает деньги за защиты, проверяет права | `4.6.38`, `spigot-api:1.8.8-R0.1-SNAPSHOT`, VaultAPI 1.7 |
+| [LWC](https://github.com/Max-Haswell/LWC) | `arena/8f1b5ccc-lwc` | Защита сундуков/печей; списывает деньги за защиты, проверяет права | `4.6.39`, `spigot-api:1.8.8-R0.1-SNAPSHOT`, VaultAPI 1.7 |
 | [PermissionsEx](https://github.com/Max-Haswell/PermissionsEx) | `arena/324fa2da-permissionsex` | Права игроков/групп; реализует SuperPerms | `ru.tehkode:PermissionsEx` (`${revision}`), `bukkit:1.8.8-R0.1-SNAPSHOT` |
 
 Сам iConomy: `com.iCo`, `main: com.iCo.iConomy`, команда `/money` (алиасы `iConomy`, `iCo`),
@@ -190,6 +190,7 @@ bash .github/scripts/check-compatibility.sh
 
 | Релиз | Что сделано |
 |---|---|
+| `v7.20` | Седьмой полный аудит ([AUDIT-7.md](AUDIT-7.md)): 44 группы исправлений, 14 JUnit-тестов (всего 69), проверка результата парсера и записи баланса, конечные суммы, защита `players/*.dat`, проверяемые NBT-типы, контракт LWC 4.6.39 и новый раздел регрессий в checker. |
 | `v7.19` | Шестой полный аудит ([AUDIT-6.md](AUDIT-6.md)): 58 групп исправлений, 16 JUnit-тестов (всего 55), защита имён MiNiDB, порядок NBT, события до записи, UUID-счета Vault, импорт без удалённых счетов и раздел регрессий в checker. |
 | `v7.18` | Пятый полный аудит ([AUDIT-5.md](AUDIT-5.md)): 46 групп исправлений, 13 JUnit-тестов, защитные копии MiNiDB/NBT, сохранение суммы перевода, hex-цвета, канонический SQL-импорт и 54 новые проверки контракта. |
 | `v7.17` | Четвёртый полный аудит ([AUDIT-4.md](AUDIT-4.md)): стандартный `Cancellable`, ANSI только консоли, метки удаления InventoryDB/OrbDB, JDBC-URL, UUID `.dat`, одиночный разбор шаблонов, 10 JUnit-тестов и раздел регрессий в checker. |
@@ -203,15 +204,16 @@ bash .github/scripts/check-compatibility.sh
 | `v7.5` | Устранены все найденные разрывы с HaswellCore: драйверы в JAR без сетевой загрузки, безопасная работа с NBT 1.7.10/Forge, главный поток Bukkit вместо фоновых `Timer`, демон-потоки, отказ от глобальной локали и мёртвой зависимости Permissions 2.7.4, корректное отключение при ошибке БД, фикс конфигов и вечного цикла в `/money top`. |
 
 
-### Контракт LWC 4.6.38 (`v7.19`)
+### Контракт LWC 4.6.39 (`v7.20`)
 
 В ветке LWC удалены отдельные адаптеры iConomy 5/6: теперь один
 `iConomyCurrency` выбирается по `resolvePlugin("iConomy")` и обращается к слою
 `com.iCo6.*` только через reflection. Он ожидает
 `com.iCo6.system.Accounts#get(String)`, `Account#getHoldings()`,
 `Holdings#getBalance/hasEnough/add/subtract`, `com.iCo6.iConomy#format(double)`
-и `com.iCo6.Constants$Nodes.Major.getStringList()`. Все перечисленные методы
-присутствуют в iConomy; проверки добавлены в
+и `com.iCo6.Constants$Nodes.Major.getStringList()`. В `4.6.39` адаптер читает
+список через общий `majorNameList()` и поддерживает обе формы `Nodes.Major`.
+Все перечисленные методы присутствуют в iConomy; проверки добавлены в
 [`.github/scripts/check-compatibility.sh`](.github/scripts/check-compatibility.sh).
 Если Vault установлен, LWC по-прежнему использует `VaultCurrency`, а iConomy
 регистрирует `Economy` через `VaultBridge`.
@@ -280,3 +282,22 @@ UUID-файлов InventoryDB, знака `HoldingsUpdate.setAmount()`, null-и�
 `Locale.US` и NBT round-trip на JDK 8. Проверка обязательна для каждого push
 и блокирует публикацию при нарушении контракта. Полный прогон перед `v7.19`:
 **0 DRIFT / 0 WARN**.
+
+
+---
+
+## 12. Регрессии, закреплённые в `v7.20`
+
+Седьмой аудит ([AUDIT-7.md](AUDIT-7.md)) добавил в
+[`.github/scripts/check-compatibility.sh`](.github/scripts/check-compatibility.sh)
+раздел «Регрессии, закрытые седьмым аудитом (v7.20)»: проверки результата
+сопоставления команд, снятия сервисов при `/reload`, конечных числовых геттеров,
+возврата результата `setBalanceQuietly()`, сверки исходного баланса в SQL,
+запрета отрицательного баланса после событий и процентов, защиты удалённых
+физических счетов, Identity Vault-прокси, сохранения валюты вне слотов 0..35,
+восстановления `.bak` и проверяемых `IOException` NBT. Добавлены self-test
+генератора release notes, 14 JUnit-тестов (всего 69) и новые проверки
+`NBTSelfTest`. Отдельно обновлён внешний контракт LWC до `4.6.39`: версия,
+таблица проектов, описание reflection-адаптера и remote-проверка checker.
+Проверка обязательна для каждого push и блокирует публикацию при нарушении
+контракта. Полный прогон перед `v7.20`: **0 DRIFT / 0 WARN**.

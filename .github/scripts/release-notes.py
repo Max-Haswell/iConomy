@@ -37,6 +37,22 @@ import subprocess
 import sys
 
 
+def cell(text):
+    """Экранирует всё, что может сломать таблицу Markdown."""
+    return (text.replace('\\', '\\\\')
+                .replace('|', r'\|')
+                .replace('\r', ' ')
+                .replace('\n', ' ')
+                .strip())
+
+
+if '--self-test' in sys.argv:
+    assert cell('a\\|b') == 'a\\\\\\|b'
+    assert cell('x\ny') == 'x y'
+    print('release-notes.py: self-test OK')
+    sys.exit(0)
+
+
 def git(*args):
     return subprocess.check_output(
         ['git'] + list(args), text=True, encoding='utf-8'
@@ -63,11 +79,6 @@ def split_subject(subject):
     if match:
         return match.group(1).lower(), match.group(2).strip()
     return '', subject.strip()
-
-
-def cell(text):
-    """Экранирует всё, что может сломать таблицу Markdown."""
-    return text.replace('|', r'\|').replace('\r', ' ').replace('\n', ' ').strip()
 
 
 def changed_files(sha):

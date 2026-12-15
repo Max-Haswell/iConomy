@@ -6,6 +6,7 @@ import java.util.List;
 import com.iCo.iConomy;
 import com.iCo.command.Parser.Argument;
 import com.iCo.command.exceptions.InvalidUsage;
+import com.iCo.util.Messaging;
 import com.iCo.util.Template;
 
 import org.bukkit.command.CommandSender;
@@ -66,7 +67,7 @@ public abstract class Handler {
             List<Player> players = sender.getServer().matchPlayer(args[index]);
 
             if (players.isEmpty()) {
-                sender.sendMessage("Could not find player with the name: " + args[index]);
+                Messaging.send(sender, "Could not find player with the name: " + args[index]);
                 return null;
             } else {
                 return players.get(0);

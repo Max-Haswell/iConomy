@@ -173,7 +173,7 @@ public class Mini {
                 String[] map = trim(item.split(Dict.ARGUMENT_SPLIT, 2));
                 String key = map[0], value = map[1];
 
-                if(key == null) 
+                if(key == null || key.isEmpty())
                     continue;
 
                 entry.setValue(key, value);
@@ -228,7 +228,7 @@ public class Mini {
      * @param entry Arguments value-mapped entries with Entry index for the initializer.
      */
     public synchronized void addIndex(Object index, Arguments entry) {
-        if(entry == null)
+        if(entry == null || index == null)
             return;
         String key = parseIndice(index);
         // Защитная копия с ключом самого индекса: иначе строка файла
@@ -412,6 +412,8 @@ public class Mini {
     }
 
     private String parseIndice(Object key) {
+        if(key == null)
+            return "";
         String value = this.caseSensitive ? String.valueOf(key)
                 : String.valueOf(key).toLowerCase(Locale.US);
         return Dict.encodeSpaces(value);

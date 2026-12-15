@@ -346,6 +346,13 @@ public class iConomy extends JavaPlugin {
         Queried.reset();
         Messaging.clear();
         VaultBridge.unregister(this);
+        // Bukkit ServicesManager не снимает регистрации Accounts/AccountStorage
+        // при /reload: без unregisterAll накапливаются провайдеры старого плагина.
+        try {
+            getServer().getServicesManager().unregisterAll(this);
+        } catch (RuntimeException ex) {
+            Common.warn("[iCo] Не удалось снять регистрации сервисов: " + ex);
+        }
         TerminalSupport = true;
         // log оставляем: фоновые потоки могут ещё дописать сообщение.
         // info/Server/manager/Accounts/Commands/Database намеренно НЕ обнуляем:
@@ -461,6 +468,8 @@ public class iConomy extends JavaPlugin {
 
             if(Commands.getHandler() != null)
                 handler = Commands.getHandler();
+            else if(!Commands.hasMatch())
+                return false;
 
             if(handler == null) return false;
 

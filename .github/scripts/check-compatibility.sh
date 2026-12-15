@@ -134,8 +134,8 @@ expect_remote "spigot-api 1.8.8" "${LWC_REPO}" "${LWC_REF}" \
     "core/pom.xml" "1.8.8-R0.1-SNAPSHOT"
 expect_remote "VaultAPI в зависимостях" "${LWC_REPO}" "${LWC_REF}" \
     "core/pom.xml" "VaultAPI"
-expect_remote "LWC 4.6.38" "${LWC_REPO}" "${LWC_REF}" \
-    "core/pom.xml" "<version>4.6.38</version>"
+expect_remote "LWC 4.6.39" "${LWC_REPO}" "${LWC_REF}" \
+    "core/pom.xml" "<version>4.6.39</version>"
 expect_remote "iConomyCurrency ищет com.iCo6.system.Accounts" "${LWC_REPO}" "${LWC_REF}" \
     "core/src/main/java/com/griefcraft/integration/currency/iConomyCurrency.java" 'Class.forName("com.iCo6.system.Accounts")'
 expect_remote "iConomyCurrency ищет com.iCo6.iConomy.format" "${LWC_REPO}" "${LWC_REF}" \
@@ -422,7 +422,7 @@ expect_local "NBT self-test: порядок и копии" "tools/NBTSelfTest.ja
 expect_local "NBT self-test: защитные копии" "tools/NBTSelfTest.java" 'CompoundTag хранит живую ссылку'
 expect_local "вторая перегрузка argument за один проход" "src/com/iCo/util/Messaging.java" 'Collections.sort(keys'
 expect_local "COLOR_CODE поддерживает hex" "src/com/iCo/util/Messaging.java" '[0-9A-Fa-fKkLlMmNnOoRrXx]'
-expect_local "консоль убирает hex-последовательность" "src/com/iCo/util/Messaging.java" 'int consumed = 2;'
+expect_local "консоль убирает только полный hex" "src/com/iCo/util/Messaging.java" 'hasHexColor(text, i)'
 expect_local "<r> и старый маркер дают сброс цвета" "src/com/iCo/util/Messaging.java" '"<r>", "\u00A7r"'
 expect_local "formatted отклоняет NaN/Infinity" "src/com/iCo/util/Common.java" 'Common.isFinite(Double.parseDouble(famount))'
 expect_local "readableSize не падает на отрицательном" "src/com/iCo/util/Common.java" 'if(size < 0)'
@@ -552,6 +552,76 @@ then
     ok "событие создания вызывается до записи в хранилище"
 else
     fail "событие создания вызывается до записи в хранилище"
+fi
+
+
+log "-- Регрессии, закрытые седьмым аудитом (v7.20) --"
+expect_local 'отчёт седьмого аудита' AUDIT-7.md v7.20
+expect_local 'ANALYSIS: раздел седьмого аудита' ANALYSIS.md '## 18.'
+expect_local 'COMPATIBILITY: раздел седьмого аудита' COMPATIBILITY.md '## 12.'
+expect_local 'MIGRATION: раздел v7.20' docs/MIGRATION.md 'Что изменилось в v7.20'
+expect_local 'RELEASING: версия v7.20' RELEASING.md '| `v7.20` |'
+expect_local 'JUnit: седьмой аудит' test/com/iCo/PortingSelfTest.java 'Седьмой полный аудит (v7.20)'
+expect_local 'NBT self-test: неизвестный класс' tools/NBTSelfTest.java 'неизвестный класс тега'
+expect_local 'CI: self-test генератора notes' .github/workflows/release.yml 'release-notes.py --self-test'
+expect_remote "LWC 4.6.39 в контракте v7.20" "${LWC_REPO}" "${LWC_REF}" \
+    "core/pom.xml" "<version>4.6.39</version>"
+expect_local 'COMPATIBILITY: LWC 4.6.39' COMPATIBILITY.md '### Контракт LWC 4.6.39'
+expect_local 'Parser: результат сопоставления' src/com/iCo/command/Parser.java 'public boolean hasMatch()'
+expect_local 'Parser: matched выставляется' src/com/iCo/command/Parser.java 'this.matched = true;'
+expect_local 'onCommand: нет обработчика без совпадения' src/com/iCo/iConomy.java 'else if(!Commands.hasMatch())'
+expect_local 'Parser.add: шаблон без слеша' src/com/iCo/command/Parser.java 'base.startsWith("/") ? base.substring(1) : base'
+expect_local 'Handler: диагностика через Messaging' src/com/iCo/command/Handler.java 'Messaging.send(sender, "Could not find player'
+expect_local '/reload: сервисы сняты' src/com/iCo/iConomy.java 'unregisterAll(this)'
+expect_local 'Config: Integer без NaN' src/com/iCo/Constants.java 'Common.isFinite(parsed) ? ((Number) value).intValue() : 0'
+expect_local 'Config: Long без Infinity' src/com/iCo/Constants.java 'Common.isFinite(parsed) ? ((Number) value).longValue() : 0L'
+expect_local 'Common.extract: нулевое чтение' src/com/iCo/util/Common.java 'while ((length = input.read(buf)) != -1)'
+expect_local 'Messaging: null-игрок' src/com/iCo/util/Messaging.java 'if(player != null)'
+expect_local 'Messaging: полный hex' src/com/iCo/util/Messaging.java 'private static boolean hasHexColor'
+expect_local 'Mini: пустой ключ строки' src/com/iCo/IO/mini/Mini.java 'if(key == null || key.isEmpty())'
+expect_local 'Mini: null-индекс' src/com/iCo/IO/mini/Mini.java 'if(entry == null || index == null)'
+expect_local 'Arguments: null-ключ' src/com/iCo/IO/mini/Arguments.java 'if(key == null)'
+expect_local 'Manager: null-список строк' src/com/iCo/IO/mini/file/Manager.java 'if(newLines == null)'
+expect_local 'Queried: конечный gain журнала' src/com/iCo/system/Queried.java 'if(!Common.isFinite(gain)) gain = 0.0;'
+expect_local 'Queried: конечный платёж журнала' src/com/iCo/system/Queried.java '!Common.isFinite(amount) || !Common.isFinite(fromBalance)'
+expect_local 'Queried: SQL-имена без регистра' src/com/iCo/system/Queried.java 'return uniqueAccountNames(accounts == null'
+expect_local 'Queried: воскрешение после носителя' src/com/iCo/system/Queried.java 'Проверяем запись ДО снятия метки removed'
+expect_local 'Queried: setBalanceQuietly возвращает результат' src/com/iCo/system/Queried.java 'static boolean setBalanceQuietly(String name, double balance)'
+expect_local 'Queried: перевод проверяет запись' src/com/iCo/system/Queried.java 'if(!setBalanceQuietly(from, fromEnding)'
+expect_local 'Queried: перевод без долга' src/com/iCo/system/Queried.java 'fromEnding < 0.0 || toEnding < 0.0'
+expect_local 'Queried: SQL сверяет исходный баланс' src/com/iCo/system/Queried.java 'AND balance = ?'
+expect_local 'Queried: проценты без removed' src/com/iCo/system/Queried.java 'if(isRemoved(name))'
+expect_local 'Queried: OrbDB без ложного успеха' src/com/iCo/system/Queried.java 'applied = setBalanceQuietly(name, balance);'
+expect_local 'Interest: неотрицательный баланс' src/com/iCo/system/Interest.java 'nonNegativeBalance(balance, amount)'
+expect_local 'Interest: announce без сервера' src/com/iCo/system/Interest.java 'if(iConomy.Server == null)'
+expect_local 'Vault: proxy в обработчике' src/com/iCo/util/VaultBridge.java 'return handle(proxy, target, method, args, responseClass);'
+expect_local 'Vault: hashCode proxy' src/com/iCo/util/VaultBridge.java 'return Integer.valueOf(identityHash(proxy));'
+expect_local 'Vault: equals proxy' src/com/iCo/util/VaultBridge.java 'return Boolean.valueOf(sameProxy(proxy, args));'
+expect_local 'Vault: отказ создания счёта' src/com/iCo/util/VaultBridge.java '!accounts.create(account) || !accounts.exists(account)'
+expect_local 'Transaction: безопасные суммы' src/com/iCo/system/Transaction.java 'com.iCo.util.Common.isFinite(value.doubleValue())'
+expect_local 'InventoryDB: сервер может отсутствовать' src/com/iCo/IO/InventoryDB.java 'iConomy.Server == null ? null : iConomy.Server.getPlayer(name)'
+expect_local 'InventoryDB: валюта только из 0..35' src/com/iCo/IO/InventoryDB.java 'slot >= 0 && slot < MAIN_INVENTORY_SLOTS'
+expect_local 'InventoryDB: хвост double' src/com/iCo/IO/InventoryDB.java 'balance > 0.0000001'
+expect_local 'InventoryDB: восстановление backup' src/com/iCo/IO/InventoryDB.java 'boolean restored = false;'
+expect_local 'NBT: неизвестный класс тега' src/com/iCo/util/nbt/NBTOutputStream.java 'Invalid NBT tag class'
+expect_local 'NBT: тип элементов списка' src/com/iCo/util/nbt/NBTOutputStream.java 'Invalid TAG_List element type'
+expect_local 'Импорт: точность целых' tools/import-mini.py 'int(str(value).strip(), 10)'
+expect_local 'Генератор: self-test' .github/scripts/release-notes.py "'--self-test' in sys.argv"
+expect_local 'Генератор: экранирование слеша' .github/scripts/release-notes.py 'return (text.replace'
+expect_local 'JUnit: hasMatch' test/com/iCo/PortingSelfTest.java 'parserReportsMatchStateAndRejectsUnknownCommand'
+expect_local 'JUnit: конечные геттеры' test/com/iCo/PortingSelfTest.java 'constantsNumericGettersRejectNonFinite'
+expect_local 'JUnit: proxy identity' test/com/iCo/PortingSelfTest.java 'vaultProxyIdentityUsesProxy'
+expect_local 'JUnit: невалидные NBT-типы' test/com/iCo/PortingSelfTest.java 'nbtOutputStreamRejectsInvalidTagTypes'
+
+if python3 .github/scripts/release-notes.py --self-test >/dev/null; then
+    ok "release-notes.py: экранирование ячеек таблицы"
+else
+    fail "release-notes.py: self-test не прошёл"
+fi
+if python3 tools/import-mini.py --self-test >/dev/null; then
+    ok "import-mini.py: точность целых и защита SQL"
+else
+    fail "import-mini.py: self-test не прошёл"
 fi
 
 log ""

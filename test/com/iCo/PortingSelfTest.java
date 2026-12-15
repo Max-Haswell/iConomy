@@ -8,11 +8,14 @@ import com.iCo.IO.mini.Mini;
 import com.iCo.IO.mini.file.Manager;
 import com.iCo.command.Parser;
 import com.iCo.system.Account;
+import com.iCo.system.Interest;
 import com.iCo.system.Queried;
+import com.iCo.system.Transaction;
 import com.iCo.system.Transactions;
 import com.iCo.system.events.HoldingsUpdate;
 import com.iCo.util.Common;
 import com.iCo.util.Messaging;
+import com.iCo.util.VaultBridge;
 import com.iCo.util.nbt.ByteArrayTag;
 import com.iCo.util.nbt.ByteTag;
 import com.iCo.util.nbt.CompoundTag;
@@ -29,6 +32,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -42,6 +46,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -52,7 +57,7 @@ import static org.junit.Assert.fail;
 
 /**
  * JUnit-проверки портирования, третьего (v7.16), четвёртого (v7.17),
- * пятого (v7.18) и шестого (v7.19) аудитов. Не требуют
+ * пятого (v7.18), шестого (v7.19) и седьмого (v7.20) аудитов. Не требуют
  * Bukkit-сервера: тестируются только чистые Java-компоненты (MiNiDB, NBT,
  * форматирование, конфигурация, слой совместимости LWC).
  */
@@ -837,6 +842,216 @@ public class PortingSelfTest {
         assertEquals(1L, longTag.getValue()[0]);
         assertEquals(2L, longTag.getValue()[1]);
         assertEquals("", new StringTag("S", null).getValue());
+    }
+
+
+    // -----------------------------------------------------------------
+    // Седьмой полный аудит (v7.20)
+    // -----------------------------------------------------------------
+
+    @Test
+    public void parserReportsMatchStateAndRejectsUnknownCommand() {
+        Parser parser = new Parser();
+        parser.add("/money +name", null);
+        parser.add("/money -t|top", null);
+
+        parser.save("/money -t extra");
+        parser.parse();
+        assertFalse("Лишний аргумент не должен считаться командой", parser.hasMatch());
+        assertNull(parser.getHandler());
+
+        parser.save("/money Bob");
+        parser.parse();
+        assertTrue(parser.hasMatch());
+        assertEquals("Bob", parser.getString("name"));
+    }
+
+    @Test
+    public void parserAddIgnoresMalformedCommand() {
+        Parser parser = new Parser();
+        parser.add(null, null);
+        parser.add("", null);
+        parser.add("money +name", null);
+        assertEquals(1, parser.getCommands().length);
+        assertEquals("money", parser.getCommands()[0]);
+    }
+
+    @Test
+    public void constantsNumericGettersRejectNonFinite() {
+        Constants.Nodes.Balance.setValue(Double.NaN);
+        assertEquals(0.0, Constants.Nodes.Balance.getDouble(), 0.0);
+        Constants.Nodes.InterestTime.setValue(Double.POSITIVE_INFINITY);
+        assertEquals(0L, Constants.Nodes.InterestTime.getLong().longValue());
+        Constants.Nodes.InterestMin.setValue(Double.NEGATIVE_INFINITY);
+        assertEquals(0, Constants.Nodes.InterestMin.getInteger().intValue());
+        Constants.reset();
+    }
+
+    @Test
+    public void commonCopySkipsZeroLengthReads() throws Exception {
+        final byte[] data = "abc".getBytes(Charset.forName("UTF-8"));
+        InputStream input = new InputStream() {
+            private int position = 0;
+            private boolean zeroOnce = true;
+
+            @Override
+            public int read() {
+                return position >= data.length ? -1 : data[position++] & 0xFF;
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) {
+                if (zeroOnce) {
+                    zeroOnce = false;
+                    return 0;
+                }
+                if (position >= data.length)
+                    return -1;
+                int count = Math.min(length, data.length - position);
+                System.arraycopy(data, position, buffer, offset, count);
+                position += count;
+                return count;
+            }
+        };
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertEquals(3L, Common.copy(input, output));
+        assertEquals("abc", new String(output.toByteArray(), Charset.forName("UTF-8")));
+    }
+
+    @Test
+    public void messagingSendIgnoresNullRecipient() {
+        Messaging.send((Player) null, "x");
+        Messaging.send((CommandSender) null, "x");
+        Messaging.save((CommandSender) null);
+        Messaging.send("x");
+        Messaging.clear();
+    }
+
+    @Test
+    public void messagingTerminalizeKeepsIncompleteHex() {
+        String parsed = Messaging.parse("&x&f&0", true);
+        assertTrue("Неполный hex не должен съедать обычный белый цвет",
+                parsed.contains("\033[1;37m"));
+        assertTrue(parsed.contains("\033[0;0m"));
+    }
+
+    @Test
+    public void miniReadIgnoresEmptyArgumentKey() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-empty-key").toFile();
+        try {
+            Manager manager = new Manager(directory.getPath(), "accounts.mini", true);
+            assertTrue(manager.atomicWrite(Arrays.asList(
+                    "Bob :30.0 balance:40.0")));
+            Mini mini = new Mini(directory.getPath(), "accounts.mini");
+            assertNull(mini.getArguments("bob").getValue(""));
+            assertEquals("40.0", mini.getArguments("bob").getValue("balance"));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void miniAndArgumentsIgnoreNullKeys() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-null-key").toFile();
+        try {
+            Mini mini = new Mini(directory.getPath(), "accounts.mini");
+            assertFalse(mini.hasIndex(null));
+            mini.addIndex(null, new Arguments("Bob"));
+            assertEquals(0, mini.getIndices().size());
+
+            Arguments row = new Arguments("Bob");
+            row.setValue(null, "ignored");
+            assertNull(row.getValue(null));
+            assertFalse(row.hasKey(null));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void managerAtomicWriteRejectsNullLines() throws Exception {
+        File directory = Files.createTempDirectory("iconomy-null-lines").toFile();
+        try {
+            Manager manager = new Manager(directory.getPath(), "x.mini", true);
+            assertFalse(manager.atomicWrite(null));
+        } finally {
+            cleanup(directory);
+        }
+    }
+
+    @Test
+    public void queriedAccountNamesAreCaseInsensitive() {
+        assertEquals(Arrays.asList("Bob", "ANN"),
+                Queried.uniqueAccountNames(Arrays.asList("Bob", "bob", "ANN", "Ann")));
+    }
+
+    @Test
+    public void transactionSettersNormalizeNonFinite() {
+        Transaction tx = new Transaction("test")
+                .setGain(Double.NaN)
+                .setLoss(null)
+                .setSet(Double.POSITIVE_INFINITY)
+                .setFromBalance(Double.NEGATIVE_INFINITY)
+                .setToBalance(5.0);
+        assertEquals(0.0, tx.getGain(), 0.0);
+        assertEquals(0.0, tx.getLoss(), 0.0);
+        assertEquals(0.0, tx.getSet(), 0.0);
+        assertEquals(0.0, tx.getFromBalance(), 0.0);
+        assertEquals(5.0, tx.getToBalance(), 0.0);
+
+        Transaction constructed = new Transaction(1L, "test", "a", "b",
+                Double.NaN, null, Double.POSITIVE_INFINITY, Double.NaN, Double.NaN);
+        assertEquals(0.0, constructed.getFromBalance(), 0.0);
+        assertEquals(0.0, constructed.getToBalance(), 0.0);
+    }
+
+    @Test
+    public void interestDoesNotCreateNegativeBalance() {
+        assertTrue(Interest.nonNegativeBalance(10.0, -5.0));
+        assertFalse(Interest.nonNegativeBalance(10.0, -20.0));
+        assertFalse(Interest.nonNegativeBalance(Double.NaN, 1.0));
+    }
+
+    @Test
+    public void vaultProxyIdentityUsesProxy() {
+        Object proxy = new Object();
+        assertTrue(System.identityHashCode(proxy) == VaultBridge.identityHash(proxy));
+        assertTrue(VaultBridge.sameProxy(proxy, new Object[] { proxy }));
+        assertFalse(VaultBridge.sameProxy(proxy, new Object[] { new Object() }));
+        assertFalse(VaultBridge.sameProxy(proxy, null));
+    }
+
+    @Test
+    public void nbtOutputStreamRejectsInvalidTagTypes() throws Exception {
+        Tag unknown = new Tag("unknown") {
+            @Override
+            public Object getValue() {
+                return null;
+            }
+        };
+        ByteArrayOutputStream first = new ByteArrayOutputStream();
+        NBTOutputStream out = new NBTOutputStream(first, false);
+        try {
+            out.writeTag(unknown);
+            fail("Неизвестный класс тега должен давать IOException");
+        } catch (IOException expected) {
+            // Проверяемое исключение вместо IllegalArgumentException.
+        } finally {
+            out.close();
+        }
+
+        ListTag<Tag> badList = new ListTag<Tag>("bad", Tag.class,
+                Arrays.<Tag>asList((Tag) new ByteTag("", (byte) 1)));
+        ByteArrayOutputStream second = new ByteArrayOutputStream();
+        NBTOutputStream listOut = new NBTOutputStream(second, false);
+        try {
+            listOut.writeTag(badList);
+            fail("Абстрактный тип элементов TAG_List должен давать IOException");
+        } catch (IOException expected) {
+            // Файл игрока не должен портиться unchecked-исключением.
+        } finally {
+            listOut.close();
+        }
     }
 
     private static final class TestHandler extends Handler {

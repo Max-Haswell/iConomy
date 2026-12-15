@@ -92,6 +92,15 @@ public final class NBTSelfTest {
                 "несовпадение объявленного типа TAG_List");
         expectWriteIOException(new EndTag(),
                 "именованный TAG_End до записи байтов");
+        expectWriteIOException(new Tag("Unknown") {
+            @Override
+            public Object getValue() {
+                return null;
+            }
+        }, "неизвестный класс тега");
+        expectWriteIOException(new ListTag("BadType", Tag.class,
+                Arrays.<Tag>asList((Tag) new ByteTag("", (byte) 1))),
+                "неверный тип элементов TAG_List");
 
         check(new ByteArrayTag("B", new byte[] { (byte) -1, 0x0F })
                 .toString().contains("FF 0F"), "отрицательный байт напечатан как ffffffff");
@@ -159,7 +168,7 @@ public final class NBTSelfTest {
         check(new ArrayList<String>(restoredOrder.getValue().keySet())
                 .equals(Arrays.asList("z", "a", "m")), "порядок NBT-тегов перемешан");
 
-        System.out.println("NBT round-trip OK: Forge-теги, null-имена/значения, порядок тегов, защитные копии массивов, TAG_End, беззнаковый hex и битые данные проверены");
+        System.out.println("NBT round-trip OK: Forge-теги, null-имена/значения, порядок тегов, защитные копии массивов, TAG_End, неизвестные типы, беззнаковый hex и битые данные проверены");
     }
 
     private static void expectWriteIOException(Tag tag, String message) throws Exception {

@@ -52,7 +52,12 @@ public final class NBTOutputStream implements Closeable {
      * @throws IOException if an I/O error occurs.
      */
     public void writeTag(Tag tag) throws IOException {
-        int type = NBTUtils.getTypeCode(tag.getClass());
+        int type;
+        try {
+            type = NBTUtils.getTypeCode(tag.getClass());
+        } catch (IllegalArgumentException ex) {
+            throw new IOException("Invalid NBT tag class: " + tag.getClass(), ex);
+        }
         // Проверяем ДО записи: иначе в поток уже попали тип и имя тега.
         if (type == NBTConstants.TYPE_END)
             throw new IOException("Named TAG_End not permitted.");
@@ -197,7 +202,13 @@ public final class NBTOutputStream implements Closeable {
         if(clazz == null)
             throw new IOException("TAG_List has no element type");
 
-        os.writeByte(NBTUtils.getTypeCode(clazz));
+        int childType;
+        try {
+            childType = NBTUtils.getTypeCode(clazz);
+        } catch (IllegalArgumentException ex) {
+            throw new IOException("Invalid TAG_List element type: " + clazz, ex);
+        }
+        os.writeByte(childType);
         os.writeInt(size);
         for (int i = 0; i < size; i++) {
             Tag child = tags.get(i);

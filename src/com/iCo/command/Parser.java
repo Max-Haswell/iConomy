@@ -31,6 +31,8 @@ public class Parser {
 
     // Found which
     public String found;
+    /** Был ли вообще сопоставлен шаблон команды (включая fallback /money +name). */
+    private boolean matched = false;
 
     public Parser() {
         this.commands = new LinkedHashMap<String, String[]>();
@@ -41,16 +43,28 @@ public class Parser {
         this.command_list = new ArrayList<String>();
         this.mapping = new Object[]{};
         this.found = "";
+        this.matched = false;
     }
 
     public String[] getCommands() {
         return command_list.toArray(new String[]{});
     }
 
+    /** false означает: ни один зарегистрированный шаблон команды не подошёл. */
+    public boolean hasMatch() {
+        return matched;
+    }
+
     public void add(String Command, Handler Handler) {
-        String base = Command.split(SPLIT)[0];
-        String name = base.substring(1, base.length()).toLowerCase(Locale.US);
-        this.commands.put(Command, Command.split(SPLIT));
+        // Сторонний код может зарегистрировать шаблон без ведущего '/' или с
+        // null: substring(1) тогда ронял включение плагина.
+        if(Command == null || Command.trim().isEmpty())
+            return;
+        String[] sections = Command.trim().split(SPLIT);
+        String base = sections[0];
+        String name = (base.startsWith("/") ? base.substring(1) : base)
+                .toLowerCase(Locale.US);
+        this.commands.put(Command, sections);
 
         if(!this.handlers.containsKey(name))
             this.handlers.put(name, Handler);
@@ -103,6 +117,8 @@ public class Parser {
     public void save(String message) {
         this.arguments = new LinkedHashMap<String, Object>();
         this.mapping = new Object[]{};
+        this.found = "";
+        this.matched = false;
 
         this.message = message == null ? "" : message.trim();
         this.message_split = this.message.isEmpty()
@@ -190,6 +206,7 @@ public class Parser {
 
     public ArrayList<Object> parse() {
         this.found = "";
+        this.matched = false;
         this.arguments = new LinkedHashMap<String, Object>();
 
         if (message_split == null || message_split.length == 0) {
@@ -276,6 +293,7 @@ public class Parser {
                 matched = false;
             if(!matched)
                 continue;
+            this.matched = true;
             if(foundCommand) {
                 this.found = command;
                 this.arguments = candidate;

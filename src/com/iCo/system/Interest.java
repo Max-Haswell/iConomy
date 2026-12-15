@@ -88,11 +88,13 @@ public class Interest implements Runnable {
 
             // Ошибочный процент/диапазон не должен записать NaN или
             // бесконечность ни в баланс, ни в журнал транзакций.
-            if(!Common.isFinite(amount) || !Common.isFinite(balance + amount))
+            double updated = balance + amount;
+            if(!Common.isFinite(amount) || !Common.isFinite(balance + amount)
+                    || !nonNegativeBalance(balance, amount))
                 continue;
 
             data.put("original", balance);
-            data.put("balance", (balance + amount));
+            data.put("balance", updated);
             queries.put(name, data);
         }
 
@@ -107,7 +109,14 @@ public class Interest implements Runnable {
             announce(queries);
     }
 
+    /** Отрицательный процент не должен создавать долг. */
+    public static boolean nonNegativeBalance(double balance, double amount) {
+        return balance + amount >= 0.0;
+    }
+
     private void announce(LinkedHashMap<String, HashMap<String, Object>> queries) {
+        if(iConomy.Server == null)
+            return;
         for(java.util.Map.Entry<String, HashMap<String, Object>> entry : queries.entrySet()) {
             org.bukkit.entity.Player player = iConomy.Server.getPlayer(entry.getKey());
             if(player == null)

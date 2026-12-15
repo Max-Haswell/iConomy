@@ -112,6 +112,8 @@ public class Arguments {
     }
 
     private String parseKey(Object key) {
+        if(key == null)
+            return "";
         if(this.caseSensitive)
             return String.valueOf(key);
 

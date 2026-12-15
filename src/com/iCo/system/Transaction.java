@@ -1,6 +1,12 @@
 package com.iCo.system;
 
 public class Transaction {
+    /** Публичные сеттеры не должны писать неконечные суммы в журнал. */
+    private static Double safe(Double value) {
+        return (value == null || !com.iCo.util.Common.isFinite(value.doubleValue()))
+                ? Double.valueOf(0.0) : value;
+    }
+
     public long time = 0L;
     public String where;
     public String from;
@@ -25,11 +31,11 @@ public class Transaction {
         this.where = where;
         this.from = from;
         this.to = to;
-        this.fromBalance = fromBalance;
-        this.toBalance = toBalance;
-        this.set = set;
-        this.gain = gain;
-        this.loss = loss;
+        this.fromBalance = safe(fromBalance);
+        this.toBalance = safe(toBalance);
+        this.set = safe(set);
+        this.gain = safe(gain);
+        this.loss = safe(loss);
     }
 
     public String getFrom() {
@@ -79,22 +85,22 @@ public class Transaction {
     }
 
     public Transaction setFromBalance(Double fromBalance) {
-        this.fromBalance = fromBalance;
+        this.fromBalance = safe(fromBalance);
         return this;
     }
 
     public Transaction setGain(Double gain) {
-        this.gain = gain;
+        this.gain = safe(gain);
         return this;
     }
 
     public Transaction setLoss(Double loss) {
-        this.loss = loss;
+        this.loss = safe(loss);
         return this;
-   }
+    }
 
     public Transaction setSet(Double set) {
-        this.set = set;
+        this.set = safe(set);
         return this;
     }
 
@@ -109,7 +115,7 @@ public class Transaction {
     }
 
     public Transaction setToBalance(Double toBalance) {
-        this.toBalance = toBalance;
+        this.toBalance = safe(toBalance);
         return this;
     }
 }

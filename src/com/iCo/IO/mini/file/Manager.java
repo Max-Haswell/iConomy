@@ -132,6 +132,8 @@ public final class Manager {
      * падение JVM в этот момент оставляло экономику с пустым/битым файлом.
      */
     public boolean atomicWrite(List<String> newLines) {
+        if(newLines == null)
+            return false;
         return atomicWrite(this.directory, this.file, newLines, true);
     }
 

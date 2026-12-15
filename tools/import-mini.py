@@ -65,13 +65,17 @@ def number(value, default='0'):
 
 
 def integer(value, default='0'):
+    # float() терял точность целых длиннее 2^53 (например 9007199254740993).
     try:
-        parsed = float(value)
-        if not math.isfinite(parsed):
+        return str(int(str(value).strip(), 10))
+    except (TypeError, ValueError):
+        try:
+            parsed = float(value)
+            if not math.isfinite(parsed):
+                return default
+            return str(int(parsed))
+        except (TypeError, ValueError, OverflowError):
             return default
-        return str(int(parsed))
-    except (TypeError, ValueError, OverflowError):
-        return default
 
 
 def generate(lines, table, with_uuid=True):
@@ -109,6 +113,7 @@ def self_test():
     assert number('1_0') == '10.0'
     assert number(' 1 ') == '1.0'
     assert integer('1.9') == '1'
+    assert integer('9007199254740993') == '9007199254740993'
     assert escape('a\\b') == 'a\\\\b'
     try:
         list(generate(['Bob balance:1'], 'iCo; DROP TABLE x'))

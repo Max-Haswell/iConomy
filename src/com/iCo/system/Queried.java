@@ -153,7 +153,7 @@ public class Queried {
     }
 
     /** Имена из .dat и accounts.mini могут отличаться только регистром. */
-    private static List<String> uniqueAccountNames(List<String> names) {
+    public static List<String> uniqueAccountNames(List<String> names) {
         LinkedHashSet<String> seen = new LinkedHashSet<String>();
         List<String> result = new ArrayList<String>();
         for(String name: names) {
@@ -249,6 +249,8 @@ public class Queried {
 
         double gain = balance - original;
         double loss = original - balance;
+        if(!Common.isFinite(gain)) gain = 0.0;
+        if(!Common.isFinite(loss)) loss = 0.0;
         if(gain < 0.0) gain = 0.0;
         if(loss < 0.0) loss = 0.0;
 
@@ -262,6 +264,9 @@ public class Queried {
 
     private static void logPayment(String from, String to, double fromBalance, double toBalance, double amount) {
         if(!Constants.Nodes.Logging.getBoolean())
+            return;
+        if(!Common.isFinite(amount) || !Common.isFinite(fromBalance)
+                || !Common.isFinite(toBalance))
             return;
 
         Transactions.insert(new Transaction("payment", from, to)
@@ -314,8 +319,8 @@ public class Queried {
             Common.warn("[iCo] Database Error: " + ex);
         }
 
-        return accounts == null ? new ArrayList<String>()
-                : new ArrayList<String>(new LinkedHashSet<String>(accounts));
+        return uniqueAccountNames(accounts == null
+                ? new ArrayList<String>() : accounts);
     }
 
     static List<Account> topAccounts(int amount) {
@@ -418,13 +423,39 @@ public class Queried {
         if(isFlat()) {
             boolean physical = useInventoryDB() || useOrbDB();
             boolean resurrect = isRemoved(name);
+            Player online = iConomy.Server == null ? null : iConomy.Server.getPlayer(name);
 
             if(!resurrect) {
-                if(useOrbDB() && iConomy.Server.getPlayer(name) != null)
+                if(useOrbDB() && online != null)
                     return false;
                 if(useInventoryDB() && inventory.dataExists(name))
                     return false;
             }
+
+            // Проверяем запись ДО снятия метки removed: иначе неудачная
+            // очистка инвентаря оставит активный счёт со старыми деньгами.
+            boolean physicalCarrier = physical
+                    && ((useInventoryDB() && (inventory.dataExists(name) || online != null))
+                        || (useOrbDB() && online != null));
+            boolean physicalApplied = true;
+            if(physicalCarrier) {
+                try {
+                    if(useInventoryDB())
+                        physicalApplied = inventory.setBalance(name, balance);
+                    if(useOrbDB() && online != null) {
+                        long rounded = Math.round(Math.max(0.0, balance));
+                        int total = (int) Math.min(rounded, (long) Integer.MAX_VALUE);
+                        online.setTotalExperience(total);
+                        online.setExp(0);
+                    }
+                } catch (RuntimeException ex) {
+                    Common.warn("[iCo] Не удалось записать физический баланс "
+                            + name + ": " + ex);
+                    physicalApplied = false;
+                }
+            }
+            if(!physicalApplied)
+                return false;
 
             if(resurrect) {
                 // Явное повторное создание снимает метку удаления.
@@ -436,26 +467,6 @@ public class Queried {
                 Row.setValue("balance", balance);
                 Row.setValue("status", status);
                 database.addIndex(Row.getKey(), Row);
-            }
-
-            if(physical) {
-                try {
-                    if(useInventoryDB())
-                        inventory.setBalance(name, balance);
-
-                    if(useOrbDB()) {
-                        Player player = iConomy.Server.getPlayer(name);
-                        if(player != null) {
-                            long rounded = Math.round(Math.max(0.0, balance));
-                            int total = (int) Math.min(rounded, (long) Integer.MAX_VALUE);
-                            player.setTotalExperience(total);
-                            player.setExp(0);
-                        }
-                    }
-                } catch (RuntimeException ex) {
-                    Common.warn("[iCo] Не удалось записать физический баланс "
-                            + name + ": " + ex);
-                }
             }
 
             database.update();
@@ -652,16 +663,16 @@ public class Queried {
     }
 
     /** Изменение баланса без отдельной записи в журнал (журнал пишет вызывающий). */
-    static void setBalanceQuietly(String name, double balance) {
-        setBalance(name, balance, "setBalance", false);
+    static boolean setBalanceQuietly(String name, double balance) {
+        return setBalance(name, balance, "setBalance", false);
     }
 
-    private static void setBalance(String name, double balance, String where, boolean log) {
+    private static boolean setBalance(String name, double balance, String where, boolean log) {
         // Публичное API (Vault, AccountStorage, /money set) попадает сюда минуя
         // Holdings.math(): неконечное число испортило бы всю экономику сервера.
         if(!Common.isFinite(balance)) {
             Common.warn("[iCo] Попытка записать неконечный баланс " + name + ": " + balance);
-            return;
+            return false;
         }
 
         double original = 0.0;
@@ -674,7 +685,7 @@ public class Queried {
         if(!hasAccount(name)) {
             changed = createAccount(name, balance, 0);
             if(!changed)
-                return;
+                return false;
         } else if(isFlat()) {
             if(useInventoryDB()) {
                 if(inventory.dataExists(name) || iConomy.Server.getPlayer(name) != null) {
@@ -729,6 +740,7 @@ public class Queried {
             if(logging)
                 logBalanceChange(where, name, original, balance);
         }
+        return changed;
     }
 
     /**
@@ -771,6 +783,7 @@ public class Queried {
         double movedFrom = fromBalance - fromEnding;
         double movedTo = toEnding - toBalance;
         if(!Common.isFinite(fromEnding) || !Common.isFinite(toEnding)
+                || fromEnding < 0.0 || toEnding < 0.0
                 || fromEnding > fromBalance || toEnding < toBalance
                 || movedFrom <= 0.0 || movedTo <= 0.0
                 || Math.abs(movedFrom - movedTo) > 0.000000001)
@@ -781,8 +794,9 @@ public class Queried {
 
         if (isFlat()) {
             try {
-                setBalanceQuietly(from, fromEnding);
-                setBalanceQuietly(to, toEnding);
+                if(!setBalanceQuietly(from, fromEnding)
+                        || !setBalanceQuietly(to, toEnding))
+                    throw new IllegalStateException("запись баланса отклонена хранилищем");
                 logPayment(from, to, fromBalance, toBalance, effective);
                 return true;
             } catch (RuntimeException ex) {
@@ -808,8 +822,8 @@ public class Queried {
             QueryRunner run = new QueryRunner();
             String t = table();
             int debited = run.update(c, "UPDATE " + t
-                    + " SET balance = ? WHERE username = ? AND balance >= ?",
-                    fromEnding, from.toLowerCase(Locale.US), effective);
+                    + " SET balance = ? WHERE username = ? AND balance = ?",
+                    fromEnding, from.toLowerCase(Locale.US), fromBalance);
             if (debited != 1) {
                 c.rollback();
                 return false;
@@ -845,6 +859,8 @@ public class Queried {
         final List<Object[]> parameters = new ArrayList<Object[]>();
 
         for(String name: queries.keySet()) {
+            if(isRemoved(name))
+                continue;
             double balance = (Double) queries.get(name).get("balance");
             double original = 0.0, gain = 0.0, loss = 0.0;
             boolean applied = false;
@@ -880,10 +896,8 @@ public class Queried {
 
                 Player gainer = iConomy.Server.getPlayer(name);
 
-                if(gainer != null) {
-                    setBalanceQuietly(name, balance);
-                    applied = true;
-                }
+                if(gainer != null)
+                    applied = setBalanceQuietly(name, balance);
             }
 
             // Журнал должен отражать только реально применённое изменение:
