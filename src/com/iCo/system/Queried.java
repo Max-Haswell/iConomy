@@ -1020,6 +1020,39 @@ public class Queried {
         applyInterest(queries);
     }
 
+    /** SQL-начисление откатывается, если условие затронуло больше одной строки. */
+    private static boolean applySqlInterest(String name, double original, double balance) {
+        SqlBalanceSnapshot snapshot = readSqlBalanceSnapshot(name);
+        if(snapshot == null || !snapshot.existed || Double.compare(snapshot.balance, original) != 0)
+            return false;
+        Connection c = null;
+        boolean autocommit = true;
+        try {
+            c = iConomy.Database.getConnection();
+            autocommit = c.getAutoCommit();
+            c.setAutoCommit(false);
+            int changed = new QueryRunner().update(c, "UPDATE " + table()
+                    + " SET balance = ? WHERE username = ? AND balance = ?",
+                    balance, name.toLowerCase(Locale.US), original);
+            if(changed != 1) {
+                c.rollback();
+                return false;
+            }
+            c.commit();
+            return true;
+        } catch(SQLException ex) {
+            Common.warn("[iCo] Ошибка начисления процентов: " + ex);
+            if(c != null) try { c.rollback(); } catch(SQLException ignored) { }
+            return false;
+        } finally {
+            if(c != null) {
+                try { c.setAutoCommit(autocommit); } catch(SQLException ignored) { }
+                try { DbUtils.close(c); }
+                catch(SQLException ex) { Common.warn("[iCo] Ошибка закрытия соединения: " + ex); }
+            }
+        }
+    }
+
     /** Применяет только не устаревшие начисления и возвращает успешно записанные счета. */
     static List<String> applyInterest(LinkedHashMap<String, HashMap<String, Object>> queries) {
         List<String> applied = new ArrayList<String>();
@@ -1031,30 +1064,24 @@ public class Queried {
                     || !(data.get("original") instanceof Number)) continue;
             double original = ((Number) data.get("original")).doubleValue();
             double balance = ((Number) data.get("balance")).doubleValue();
-            if(!Common.isFinite(original) || !Common.isFinite(balance) || balance < 0.0
-                    || !hasAccount(name) || isRemoved(name)) continue;
-            boolean changed = false;
-            if(isFlat()) {
-                // Физические носители не поддерживают межпроцессный CAS.
-                if(Double.compare(getBalance(name), original) == 0)
-                    changed = setBalanceQuietly(name, balance);
-            } else {
-                Connection c = null;
-                try {
-                    c = iConomy.Database.getConnection();
-                    changed = new QueryRunner().update(c, "UPDATE " + table()
-                            + " SET balance = ? WHERE username = ? AND balance = ?",
-                            balance, name.toLowerCase(Locale.US), original) == 1;
-                } catch (SQLException ex) {
-                    Common.warn("[iCo] Ошибка начисления процентов: " + ex);
-                } finally {
-                    if(c != null) try { DbUtils.close(c); }
-                    catch (SQLException ex) { Common.warn("[iCo] Ошибка закрытия соединения: " + ex); }
+            try {
+                if(!Common.isFinite(original) || !Common.isFinite(balance) || balance < 0.0
+                        || !hasAccount(name) || isRemoved(name)) continue;
+                boolean changed = false;
+                if(isFlat()) {
+                    // Проверенное чтение не подменяет ошибку NBT начальным балансом.
+                    Double current = readFlatBalanceChecked(name);
+                    if(current != null && Double.compare(current.doubleValue(), original) == 0)
+                        changed = setBalanceQuietly(name, balance);
+                } else {
+                    changed = applySqlInterest(name, original, balance);
                 }
-            }
-            if(changed) {
-                applied.add(name);
-                logBalanceChange("Interest", name, original, balance);
+                if(changed) {
+                    applied.add(name);
+                    logBalanceChange("Interest", name, original, balance);
+                }
+            } catch(RuntimeException ex) {
+                Common.warn("[iCo] Начисление для " + name + " отклонено: " + ex);
             }
         }
         return applied;

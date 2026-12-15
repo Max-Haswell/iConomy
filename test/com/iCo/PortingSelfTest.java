@@ -1776,6 +1776,19 @@ public class PortingSelfTest {
             fault[0] = 2;
             assertFalse(Queried.transfer("alice", "bob", 1.0));
             assertEquals(8, experience[0]); assertEquals(2, experience[1]);
+            // Сбой начисления одному счёту не прерывает весь пакет.
+            LinkedHashMap<String, HashMap<String, Object>> interest = new LinkedHashMap<String, HashMap<String, Object>>();
+            HashMap<String, Object> firstInterest = new HashMap<String, Object>();
+            firstInterest.put("original", 8.0); firstInterest.put("balance", 9.0);
+            HashMap<String, Object> secondInterest = new HashMap<String, Object>();
+            secondInterest.put("original", 50.0); secondInterest.put("balance", 51.0);
+            interest.put("alice", firstInterest); interest.put("bob", secondInterest);
+            java.lang.reflect.Method apply = Queried.class.getDeclaredMethod("applyInterest", LinkedHashMap.class);
+            apply.setAccessible(true);
+            fault[0] = 1;
+            assertEquals(Arrays.asList("bob"), apply.invoke(null, interest));
+            assertEquals(8, experience[0]); assertEquals(51, experience[1]);
+            experience[1] = 2;
             // Отказ одного отката не должен мешать попытке отката другого.
             fault[0] = 3;
             assertFalse(Queried.transfer("alice", "bob", 1.0));
@@ -1859,6 +1872,13 @@ public class PortingSelfTest {
             assertFalse(Queried.transfer("alice", "bob", 1.0));
             assertFalse(Queried.transfer("bob", "alice", 1.0));
             assertFalse(new com.iCo.system.Holdings("bob").addChecked(1.0));
+            LinkedHashMap<String, HashMap<String, Object>> interest = new LinkedHashMap<String, HashMap<String, Object>>();
+            HashMap<String, Object> interestData = new HashMap<String, Object>();
+            interestData.put("original", 20.0); interestData.put("balance", 21.0);
+            interest.put("bob", interestData);
+            java.lang.reflect.Method apply = Queried.class.getDeclaredMethod("applyInterest", LinkedHashMap.class);
+            apply.setAccessible(true);
+            assertEquals(Collections.emptyList(), apply.invoke(null, interest));
             java.lang.reflect.Method vault = VaultBridge.class.getDeclaredMethod("depositOrWithdraw", String.class, Object[].class, Class.class);
             vault.setAccessible(true);
             net.milkbowl.vault.economy.EconomyResponse result = (net.milkbowl.vault.economy.EconomyResponse)
@@ -1926,6 +1946,74 @@ public class PortingSelfTest {
             Constants.Nodes.DatabaseMajorItem.setValue(oldMajor);
             Constants.Nodes.DatabaseMinorItem.setValue(oldMinor);
             cleanup(worldDir);
+        }
+    }
+
+    @Test
+    public void sqlInterestSkipsDuplicateNullAndStaleBalances() throws Exception {
+        Database oldDatabase = iConomy.Database;
+        Object oldTable = Constants.Nodes.DatabaseTable.getValue();
+        Object oldLogging = Constants.Nodes.Logging.getValue();
+        Object oldOnline = Constants.Nodes.InterestOnline.getValue();
+        Object oldPercentage = Constants.Nodes.InterestPercentage.getValue();
+        Object oldCutoff = Constants.Nodes.InterestCutoff.getValue();
+        Object oldAnnounce = Constants.Nodes.InterestAnnounce.getValue();
+        Database db = null;
+        try {
+            Constants.Nodes.DatabaseTable.setValue("iConomy");
+            Constants.Nodes.Logging.setValue(false);
+            Constants.Nodes.InterestOnline.setValue(false);
+            Constants.Nodes.InterestPercentage.setValue(10.0);
+            Constants.Nodes.InterestCutoff.setValue(0.0);
+            Constants.Nodes.InterestAnnounce.setValue(false);
+            db = new Database("H2DB", "h2:mem:interest_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1", "sa", "sa");
+            iConomy.Database = db;
+            Queried.reset();
+            java.sql.Connection c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    st.execute("CREATE TABLE iConomy (username VARCHAR(32), balance DOUBLE, status INT, uuid VARCHAR(36))");
+                    st.execute("INSERT INTO iConomy VALUES ('duplicate', 10, 0, NULL), ('duplicate', 10, 0, NULL), ('nullbalance', NULL, 0, NULL), ('alice', 10, 0, NULL), ('stale', 15, 0, NULL)");
+                } finally { st.close(); }
+            } finally { c.close(); }
+            LinkedHashMap<String, HashMap<String, Object>> updates = new LinkedHashMap<String, HashMap<String, Object>>();
+            for(String name : new String[] { "duplicate", "nullbalance", "stale", "alice" }) {
+                HashMap<String, Object> data = new HashMap<String, Object>();
+                data.put("original", 10.0); data.put("balance", 11.0); updates.put(name, data);
+            }
+            java.lang.reflect.Method apply = Queried.class.getDeclaredMethod("applyInterest", LinkedHashMap.class);
+            apply.setAccessible(true);
+            assertEquals(Arrays.asList("alice"), apply.invoke(null, updates));
+            c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    java.sql.ResultSet rows = st.executeQuery("SELECT COUNT(*) FROM iConomy WHERE username='duplicate' AND balance=10");
+                    try { assertTrue(rows.next()); assertEquals(2, rows.getInt(1)); } finally { rows.close(); }
+                } finally { st.close(); }
+            } finally { c.close(); }
+            new Interest(".").run();
+            assertEquals(12.1, new com.iCo.system.Holdings("alice").getBalance(), 0.0000001);
+            assertEquals(16.5, new com.iCo.system.Holdings("stale").getBalance(), 0.0000001);
+            c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    java.sql.ResultSet rows = st.executeQuery("SELECT COUNT(*) FROM iConomy WHERE username='duplicate' AND balance=10");
+                    try { assertTrue(rows.next()); assertEquals(2, rows.getInt(1)); } finally { rows.close(); }
+                } finally { st.close(); }
+            } finally { c.close(); }
+        } finally {
+            if(db != null) db.close();
+            iConomy.Database = oldDatabase;
+            Constants.Nodes.DatabaseTable.setValue(oldTable);
+            Constants.Nodes.Logging.setValue(oldLogging);
+            Constants.Nodes.InterestOnline.setValue(oldOnline);
+            Constants.Nodes.InterestPercentage.setValue(oldPercentage);
+            Constants.Nodes.InterestCutoff.setValue(oldCutoff);
+            Constants.Nodes.InterestAnnounce.setValue(oldAnnounce);
+            Queried.reset();
         }
     }
 

@@ -240,6 +240,9 @@ expect_local "Mini.update сбрасывает changed" "src/com/iCo/IO/mini/Min
 expect_local "MiniDB накапливает элементы массива" "src/com/iCo/IO/mini/Mini.java" "formatted.append(v).append(',');"
 expect_local "парсер безопасно берёт значение по умолчанию" "src/com/iCo/command/Parser.java" "variableDefault("
 expect_local "ошибка удаления использует свой шаблон" "src/com/iCo/handlers/Remove.java" "Template.Node.ERROR_REMOVE"
+expect_local "Проценты: проверенный SQL-снимок" "src/com/iCo/system/Interest.java" 'Queried.readSqlBalanceSnapshot(name)'
+expect_local "Проценты: проверенный физический баланс" "src/com/iCo/system/Queried.java" 'Double current = readFlatBalanceChecked(name);'
+expect_local "Проценты: транзакционная SQL-запись" "src/com/iCo/system/Queried.java" 'private static boolean applySqlInterest('
 expect_local "процент без Percent считается для каждого счета" "src/com/iCo/system/Interest.java" "Math.random() * (high - low)"
 expect_local "InventoryDB: проверка содержимого NBT" "src/com/iCo/IO/InventoryDB.java" 'validInventoryContents(inventoryTag, major, minor)'
 expect_local "InventoryDB: не принимать занятый слот дважды" "src/com/iCo/IO/InventoryDB.java" 'if(occupied[slot]) return false;'

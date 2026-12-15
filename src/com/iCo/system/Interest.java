@@ -47,11 +47,21 @@ public class Interest implements Runnable {
                max = Constants.Nodes.InterestMax.getDouble();
         
         for(String name: players) {
-            if(!Accounts.exists(name))
+            Double balance;
+            try {
+                if(iConomy.Database != null && iConomy.Database.isSQL()) {
+                    Queried.SqlBalanceSnapshot snapshot = Queried.readSqlBalanceSnapshot(name);
+                    if(snapshot == null || !snapshot.existed) continue;
+                    balance = Double.valueOf(snapshot.balance);
+                } else {
+                    if(!Accounts.exists(name)) continue;
+                    balance = Queried.readFlatBalanceChecked(name);
+                    if(balance == null) continue;
+                }
+            } catch(RuntimeException ex) {
+                Common.warn("[iCo] Не удалось прочитать баланс для начисления " + name + ": " + ex);
                 continue;
-
-            Account account = new Account(name);
-            Double balance = account.getHoldings().getBalance();
+            }
 
             // Без фигурных скобок else относился к внутреннему if: отрицательный
             // cutoff вообще не проверялся (dangling else).
