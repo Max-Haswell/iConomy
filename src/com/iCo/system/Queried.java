@@ -85,6 +85,12 @@ public class Queried {
         }
     };
 
+    /** Опыт игрока хранится как неотрицательное целое значение int. */
+    private static boolean representableOrbBalance(double balance) {
+        return Common.isFinite(balance) && balance >= 0.0
+                && balance <= Integer.MAX_VALUE && balance == Math.floor(balance);
+    }
+
     static boolean useOrbDB() {
         if(!iConomy.Database.getType().toString().equalsIgnoreCase("orbdb"))
             return false;
@@ -405,6 +411,10 @@ public class Queried {
         if(name == null || name.trim().isEmpty() || balance == null
                 || !Common.isFinite(balance.doubleValue()))
             return false;
+        if(iConomy.Database != null && useOrbDB() && !representableOrbBalance(balance.doubleValue())) {
+            Common.warn("[iCo] OrbDB принимает только целый баланс опыта от 0 до " + Integer.MAX_VALUE);
+            return false;
+        }
         if(status == null)
             status = Integer.valueOf(0);
         // Событие создания не должно рассылаться для уже существующего счёта.
@@ -443,9 +453,7 @@ public class Queried {
                     if(useInventoryDB())
                         physicalApplied = inventory.setBalance(name, balance);
                     if(useOrbDB() && online != null) {
-                        long rounded = Math.round(Math.max(0.0, balance));
-                        int total = (int) Math.min(rounded, (long) Integer.MAX_VALUE);
-                        online.setTotalExperience(total);
+                        online.setTotalExperience((int) balance.doubleValue());
                         online.setExp(0);
                     }
                 } catch (RuntimeException ex) {
@@ -761,6 +769,11 @@ public class Queried {
             return false;
         }
 
+        if(iConomy.Database != null && useOrbDB() && !representableOrbBalance(balance)) {
+            Common.warn("[iCo] OrbDB принимает только целый баланс опыта от 0 до " + Integer.MAX_VALUE);
+            return false;
+        }
+
         double original = 0.0;
         boolean logging = log && Constants.Nodes.Logging.getBoolean();
         if(logging)
@@ -784,9 +797,7 @@ public class Queried {
                 Player gainer = iConomy.Server.getPlayer(name);
 
                 if(gainer != null) {
-                    long rounded = Math.round(Math.max(0.0, balance));
-                    int total = (int) Math.min(rounded, (long) Integer.MAX_VALUE);
-                    gainer.setTotalExperience(total);
+                    gainer.setTotalExperience((int) balance);
                     gainer.setExp(0);
                     changed = true;
                 } else if(database.hasIndex(name)) {
@@ -830,10 +841,9 @@ public class Queried {
     }
 
     /**
-     * Атомарный перевод между счетами для /money pay. Раньше списание и
-     * зачисление были двумя независимыми запросами: при сбое второго деньги
-     * исчезали из экономики. События HoldingsUpdate сохранены — сторонние
-     * плагины по-прежнему могут отменить операцию.
+     * Перевод между счетами для /money pay. SQL использует транзакцию,
+     * плоские и физические хранилища — только попытку отката при ошибке.
+     * События HoldingsUpdate позволяют сторонним плагинам отменить операцию.
      */
     public static boolean transfer(String from, String to, double amount) {
         if (from == null || to == null || from.equalsIgnoreCase(to))
@@ -889,6 +899,13 @@ public class Queried {
         double effective = movedFrom;
 
         if (isFlat()) {
+            // Проверить оба результата до первой записи: иначе дробный опыт
+            // отклонится на получателе после уже выполненного списания.
+            if(useOrbDB() && (!representableOrbBalance(fromEnding)
+                    || !representableOrbBalance(toEnding))) {
+                Common.warn("[iCo] Перевод OrbDB отменён: опыт должен быть целым int.");
+                return false;
+            }
             try {
                 if(!setBalanceQuietly(from, fromEnding)
                         || !setBalanceQuietly(to, toEnding))

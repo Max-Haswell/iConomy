@@ -1678,6 +1678,84 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    public void orbDbRejectsUnrepresentableBalancesBeforeTransfer() throws Exception {
+        final int[] experience = { 10, 0 };
+        final int[] writes = { 0 };
+        final org.bukkit.entity.Player[] players = new org.bukkit.entity.Player[2];
+        for(int i = 0; i < players.length; i++) {
+            final int index = i;
+            players[i] = (org.bukkit.entity.Player) java.lang.reflect.Proxy.newProxyInstance(
+                org.bukkit.entity.Player.class.getClassLoader(), new Class<?>[] { org.bukkit.entity.Player.class },
+                new java.lang.reflect.InvocationHandler() {
+                    public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
+                        String name = method.getName();
+                        if(name.equals("getName")) return index == 0 ? "alice" : "bob";
+                        if(name.equals("getTotalExperience")) return Integer.valueOf(experience[index]);
+                        if(name.equals("setTotalExperience")) { experience[index] = ((Integer) args[0]).intValue(); writes[0]++; return null; }
+                        if(name.equals("setExp")) return null;
+                        if(method.getReturnType() == Boolean.TYPE) return Boolean.FALSE;
+                        if(method.getReturnType() == Integer.TYPE) return Integer.valueOf(0);
+                        if(method.getReturnType() == Float.TYPE) return Float.valueOf(0);
+                        if(method.getReturnType() == Double.TYPE) return Double.valueOf(0);
+                        if(method.getReturnType() == Long.TYPE) return Long.valueOf(0);
+                        return null;
+                    }
+                });
+        }
+        org.bukkit.Server oldServer = iConomy.Server;
+        Database oldDatabase = iConomy.Database;
+        File oldDirectory = iConomy.directory;
+        Object oldLogging = Constants.Nodes.Logging.getValue();
+        File dir = Files.createTempDirectory("iconomy-orb-exact").toFile();
+        try {
+            iConomy.Server = (org.bukkit.Server) java.lang.reflect.Proxy.newProxyInstance(
+                org.bukkit.Server.class.getClassLoader(), new Class<?>[] { org.bukkit.Server.class },
+                new java.lang.reflect.InvocationHandler() {
+                    public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
+                        if(method.getName().equals("getPlayer") && args != null && args.length == 1) {
+                            if("alice".equalsIgnoreCase(String.valueOf(args[0]))) return players[0];
+                            if("bob".equalsIgnoreCase(String.valueOf(args[0]))) return players[1];
+                        }
+                        if(method.getReturnType() == Boolean.TYPE) return Boolean.FALSE;
+                        if(method.getReturnType() == Integer.TYPE) return Integer.valueOf(0);
+                        if(method.getReturnType() == Long.TYPE) return Long.valueOf(0);
+                        return null;
+                    }
+                });
+            iConomy.directory = dir;
+            Constants.Nodes.Logging.setValue(false);
+            iConomy.Database = new Database("OrbDB", "", "", "");
+            Queried.reset();
+            com.iCo.system.Holdings alice = new com.iCo.system.Holdings("alice");
+            assertFalse(alice.setBalanceChecked(10.5));
+            assertFalse(alice.setBalanceChecked(-1.0));
+            assertFalse(alice.setBalanceChecked(((double) Integer.MAX_VALUE) + 1.0));
+            assertEquals(0, writes[0]);
+            assertFalse(Queried.transfer("alice", "bob", 0.5));
+            assertEquals(0, writes[0]);
+            assertEquals(10, experience[0]); assertEquals(0, experience[1]);
+            assertTrue(Queried.transfer("alice", "bob", 2.0));
+            assertEquals(8, experience[0]); assertEquals(2, experience[1]);
+            assertTrue(alice.setBalanceChecked((double) Integer.MAX_VALUE));
+            assertEquals(Integer.MAX_VALUE, experience[0]);
+            com.iCo.system.Accounts accounts = new com.iCo.system.Accounts();
+            assertFalse(accounts.create("offline-fraction", 1.5));
+            assertFalse(accounts.exists("offline-fraction"));
+            assertTrue(accounts.create("offline-valid", 3.0));
+            assertFalse(new com.iCo.system.Holdings("offline-valid").setBalanceChecked(3.5));
+            assertEquals(3.0, new com.iCo.system.Holdings("offline-valid").getBalance(), 0.0);
+        } finally {
+            if(iConomy.Database != null) iConomy.Database.close();
+            Queried.reset();
+            iConomy.Server = oldServer;
+            iConomy.Database = oldDatabase;
+            iConomy.directory = oldDirectory;
+            Constants.Nodes.Logging.setValue(oldLogging);
+            cleanup(dir);
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)

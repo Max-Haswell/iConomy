@@ -77,8 +77,8 @@ public class Payment extends Handler {
             return false;
         }
 
-        // Одна транзакция вместо двух независимых записей: при сбое зачисления
-        // списание откатывается и деньги не пропадают.
+        // SQL использует транзакцию; физические и плоские хранилища
+        // могут только попытаться восстановить баланс при ошибке.
         if(!Queried.transfer(from.getName(), name, amount)) {
             template.set(Template.Node.ERROR_FUNDS);
             Messaging.send(sender, tag + template.parseRaw());

@@ -241,6 +241,8 @@ expect_local "MiniDB накапливает элементы массива" "sr
 expect_local "парсер безопасно берёт значение по умолчанию" "src/com/iCo/command/Parser.java" "variableDefault("
 expect_local "ошибка удаления использует свой шаблон" "src/com/iCo/handlers/Remove.java" "Template.Node.ERROR_REMOVE"
 expect_local "процент без Percent считается для каждого счета" "src/com/iCo/system/Interest.java" "Math.random() * (high - low)"
+expect_local "OrbDB: проверка точного диапазона" "src/com/iCo/system/Queried.java" 'representableOrbBalance(balance)'
+forbid_local "OrbDB: не округлять деньги" "src/com/iCo/system/Queried.java" 'Math.round(Math.max(0.0, balance))'
 forbid_local "OrbDB не меняет опыт миллионами итераций" "src/com/iCo/system/Queried.java" "for(int i = 0; i < amount; i++)"
 if python3 - <<'PYCODE'
 import glob, sys
