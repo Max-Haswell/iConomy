@@ -1506,6 +1506,56 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    public void holdingsSqlMathRejectsStaleSnapshotAndCreatesMissing() throws Exception {
+        Database oldDatabase = iConomy.Database;
+        Object oldTable = Constants.Nodes.DatabaseTable.getValue();
+        Object oldLogging = Constants.Nodes.Logging.getValue();
+        Object oldBalance = Constants.Nodes.Balance.getValue();
+        Database db = null;
+        try {
+            Constants.Nodes.DatabaseTable.setValue("iConomy");
+            Constants.Nodes.Logging.setValue(false);
+            Constants.Nodes.Balance.setValue(30.0);
+            db = new Database("H2DB", "h2:mem:math_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1", "sa", "sa");
+            iConomy.Database = db;
+            Queried.reset();
+            java.sql.Connection c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    st.execute("CREATE TABLE iConomy (username VARCHAR(32) PRIMARY KEY, balance DECIMAL(64,2), status INT, uuid VARCHAR(36))");
+                    st.execute("INSERT INTO iConomy VALUES ('alice', 10.00, 0, NULL)");
+                } finally { st.close(); }
+            } finally { c.close(); }
+            com.iCo.system.Holdings alice = new com.iCo.system.Holdings("Alice");
+            java.lang.reflect.Method math = alice.getClass().getDeclaredMethod("math", Double.TYPE, Double.TYPE, Double.TYPE, Boolean.TYPE);
+            math.setAccessible(true);
+            assertEquals(Boolean.FALSE, math.invoke(alice, 1.0, 9.0, 10.0, true));
+            assertEquals(10.0, alice.getBalance(), 0.0);
+            assertTrue(alice.addChecked(2.0));
+            assertTrue(alice.subtractChecked(1.0));
+            assertEquals(11.0, alice.getBalance(), 0.0);
+            alice.multiply(2.0);
+            assertEquals(22.0, alice.getBalance(), 0.0);
+            alice.divide(2.0);
+            assertEquals(11.0, alice.getBalance(), 0.0);
+            com.iCo.system.Holdings bob = new com.iCo.system.Holdings("Bob");
+            assertTrue(bob.addChecked(2.0));
+            assertEquals(32.0, bob.getBalance(), 0.0);
+            // Счёт, созданный после снимка "не существует", не перезаписывается.
+            assertEquals(Boolean.FALSE, math.invoke(bob, 1.0, 30.0, 31.0, false));
+            assertEquals(32.0, bob.getBalance(), 0.0);
+        } finally {
+            if(db != null) db.close();
+            iConomy.Database = oldDatabase;
+            Constants.Nodes.DatabaseTable.setValue(oldTable);
+            Constants.Nodes.Logging.setValue(oldLogging);
+            Constants.Nodes.Balance.setValue(oldBalance);
+            Queried.reset();
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)

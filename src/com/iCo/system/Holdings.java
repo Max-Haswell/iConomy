@@ -54,28 +54,32 @@ public class Holdings {
 
     public boolean addChecked(double amount) {
         if(!validOperation(amount)) return false;
+        boolean existed = sqlAccountExists();
         double balance = getBalance();
-        return math(amount, balance, balance + amount);
+        return math(amount, balance, balance + amount, existed);
     }
 
     public void subtract(double amount) { subtractChecked(amount); }
 
     public boolean subtractChecked(double amount) {
         if(!validOperation(amount)) return false;
+        boolean existed = sqlAccountExists();
         double balance = getBalance();
-        return math(amount, balance, balance - amount);
+        return math(amount, balance, balance - amount, existed);
     }
 
     public void divide(double amount) {
         if(!validOperation(amount)) return;
+        boolean existed = sqlAccountExists();
         double balance = getBalance();
-        math(amount, balance, balance / amount);
+        math(amount, balance, balance / amount, existed);
     }
 
     public void multiply(double amount) {
         if(!validOperation(amount)) return;
+        boolean existed = sqlAccountExists();
         double balance = getBalance();
-        math(amount, balance, balance * amount);
+        math(amount, balance, balance * amount, existed);
     }
 
     public boolean setBalanceChecked(double balance) {
@@ -109,7 +113,11 @@ public class Holdings {
         return Common.isFinite(amount) && amount > this.getBalance();
     }
 
-    private boolean math(double amount, double balance, double ending) {
+    private boolean sqlAccountExists() {
+        return iConomy.Database != null && iConomy.Database.isSQL() && Queried.hasAccount(name);
+    }
+
+    private boolean math(double amount, double balance, double ending, boolean existed) {
         // Переполнение double, деление на ноль или NaN не должны попадать в БД:
         // иначе баланс становится бесконечным и ломает всю экономику сервера.
         if (!Common.isFinite(ending)) {
@@ -130,6 +138,12 @@ public class Holdings {
                 Common.warn("[iCo] Событие изменило баланс " + name
                         + " на неконечное число; правка отменена.");
                 return false;
+            }
+            if(iConomy.Database != null && iConomy.Database.isSQL()) {
+                boolean changed = Queried.applySqlSnapshot(name, balance, result, existed);
+                if(!changed)
+                    Common.warn("[iCo] Баланс " + name + " изменился или операция отклонена; повторите запрос.");
+                return changed;
             }
             return setBalanceChecked(result);
         }

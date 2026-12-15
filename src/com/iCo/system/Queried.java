@@ -693,6 +693,23 @@ public class Queried {
         return changed;
     }
 
+    /** Математическая операция: CAS существующей записи или конкурентно безопасный INSERT. */
+    static boolean applySqlSnapshot(String name, double expected, double balance, boolean existed) {
+        if(iConomy.Database == null || !iConomy.Database.isSQL()
+                || name == null || name.trim().isEmpty()
+                || !Common.isFinite(expected) || !Common.isFinite(balance))
+            return false;
+        if(existed)
+            return compareAndSetSqlBalance(name, expected, balance);
+        // Не заменять INSERT на setBalanceChecked: между проверкой и записью
+        // другой поток может создать счёт с другим балансом.
+        if(!createAccount(name, balance, 0))
+            return false;
+        fire(new HoldingsSet(name, balance));
+        logBalanceChange("setBalance", name, expected, balance);
+        return true;
+    }
+
     /** Изменение баланса без отдельной записи в журнал (журнал пишет вызывающий). */
     static boolean setBalanceQuietly(String name, double balance) {
         return setBalance(name, balance, "setBalance", false);
