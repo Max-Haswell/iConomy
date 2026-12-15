@@ -241,6 +241,8 @@ expect_local "MiniDB накапливает элементы массива" "sr
 expect_local "парсер безопасно берёт значение по умолчанию" "src/com/iCo/command/Parser.java" "variableDefault("
 expect_local "ошибка удаления использует свой шаблон" "src/com/iCo/handlers/Remove.java" "Template.Node.ERROR_REMOVE"
 expect_local "процент без Percent считается для каждого счета" "src/com/iCo/system/Interest.java" "Math.random() * (high - low)"
+expect_local "Перевод: независимый откат получателя" "src/com/iCo/system/Queried.java" 'restoreFlatBalance(to, toBalance, toEnding)'
+expect_local "Перевод: проверка актуальности плоских счетов" "src/com/iCo/system/Queried.java" 'Double.compare(getBalance(from), fromBalance) != 0'
 expect_local "OrbDB: проверка точного диапазона" "src/com/iCo/system/Queried.java" 'representableOrbBalance(balance)'
 forbid_local "OrbDB: не округлять деньги" "src/com/iCo/system/Queried.java" 'Math.round(Math.max(0.0, balance))'
 forbid_local "OrbDB не меняет опыт миллионами итераций" "src/com/iCo/system/Queried.java" "for(int i = 0; i < amount; i++)"
@@ -404,7 +406,7 @@ expect_local "addIndex виден до update" "src/com/iCo/IO/mini/Mini.java" "
 expect_local "HoldingsUpdate различает списание" "src/com/iCo/system/events/HoldingsUpdate.java" "debit ? previous - this.amount : previous + this.amount"
 expect_local "Holdings читает баланс события" "src/com/iCo/system/Holdings.java" "Event.getBalance()"
 expect_local "перевод читает баланс события" "src/com/iCo/system/Queried.java" "debit.getBalance()"
-expect_local "откат перевода не роняет команду" "src/com/iCo/system/Queried.java" "Не удалось полностью откатить перевод"
+expect_local "откат перевода не роняет команду" "src/com/iCo/system/Queried.java" "Не удалось откатить баланс"
 expect_local "null-имя NBT безопасно" "src/com/iCo/util/nbt/NBTOutputStream.java" "if(name == null)"
 expect_local "TAG_List проверяет тип элементов" "src/com/iCo/util/nbt/NBTOutputStream.java" "TAG_List element does not match declared type"
 expect_local "ByteArrayTag печатает беззнаковый hex" "src/com/iCo/util/nbt/ByteArrayTag.java" "digits[unsigned >>> 4]"

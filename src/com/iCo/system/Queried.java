@@ -840,6 +840,20 @@ public class Queried {
         return changed;
     }
 
+    /** Best-effort откат: не перезаписывать баланс, уже изменённый третьей стороной. */
+    private static boolean restoreFlatBalance(String name, double original, double attempted) {
+        try {
+            if(!hasAccount(name)) return false;
+            double current = getBalance(name);
+            if(Double.compare(current, original) == 0) return true;
+            if(Double.compare(current, attempted) != 0) return false;
+            return setBalanceQuietly(name, original);
+        } catch(RuntimeException ex) {
+            Common.warn("[iCo] Не удалось откатить баланс " + name + ": " + ex);
+            return false;
+        }
+    }
+
     /**
      * Перевод между счетами для /money pay. SQL использует транзакцию,
      * плоские и физические хранилища — только попытку отката при ошибке.
@@ -906,26 +920,34 @@ public class Queried {
                 Common.warn("[iCo] Перевод OrbDB отменён: опыт должен быть целым int.");
                 return false;
             }
+            boolean fromAttempted = false;
+            boolean toAttempted = false;
             try {
-                if(!setBalanceQuietly(from, fromEnding)
-                        || !setBalanceQuietly(to, toEnding))
-                    throw new IllegalStateException("запись баланса отклонена хранилищем");
-                logPayment(from, to, fromBalance, toBalance, effective);
-                return true;
-            } catch (RuntimeException ex) {
-                // Откат обоих балансов: частичный перевод недопустим.
-                boolean restored = false;
-                try {
-                    boolean fromRestored = setBalanceQuietly(from, fromBalance);
-                    boolean toRestored = setBalanceQuietly(to, toBalance);
-                    restored = fromRestored && toRestored;
-                } catch (RuntimeException rollback) {
-                    Common.warn("[iCo] Не удалось полностью откатить перевод: " + rollback);
+                // Обработчики событий могли изменить баланс до первой записи.
+                if(!hasAccount(from) || !hasAccount(to)
+                        || Double.compare(getBalance(from), fromBalance) != 0
+                        || Double.compare(getBalance(to), toBalance) != 0) {
+                    Common.warn("[iCo] Перевод отменён: баланс изменился после чтения.");
+                    return false;
                 }
+                fromAttempted = true;
+                if(!setBalanceQuietly(from, fromEnding))
+                    throw new IllegalStateException("списание отклонено хранилищем");
+                toAttempted = true;
+                if(!setBalanceQuietly(to, toEnding))
+                    throw new IllegalStateException("зачисление отклонено хранилищем");
+            } catch (RuntimeException ex) {
+                // Даже при исключении запись могла частично примениться.
+                // Проверяем каждую сторону независимо и не трогаем ту,
+                // запись которой не пытались выполнить.
+                boolean fromRestored = !fromAttempted || restoreFlatBalance(from, fromBalance, fromEnding);
+                boolean toRestored = !toAttempted || restoreFlatBalance(to, toBalance, toEnding);
                 Common.warn("[iCo] Перевод отменён; "
-                        + (restored ? "балансы восстановлены: " : "проверьте балансы вручную: ") + ex);
+                        + (fromRestored && toRestored ? "балансы восстановлены: " : "проверьте балансы вручную: ") + ex);
                 return false;
             }
+            logPayment(from, to, fromBalance, toBalance, effective);
+            return true;
         }
 
         Connection c = null;

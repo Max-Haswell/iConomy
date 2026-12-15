@@ -1682,6 +1682,8 @@ public class PortingSelfTest {
     public void orbDbRejectsUnrepresentableBalancesBeforeTransfer() throws Exception {
         final int[] experience = { 10, 0 };
         final int[] writes = { 0 };
+        final int[] fault = { 0 };
+        final int[] reads = { 0 };
         final org.bukkit.entity.Player[] players = new org.bukkit.entity.Player[2];
         for(int i = 0; i < players.length; i++) {
             final int index = i;
@@ -1691,8 +1693,29 @@ public class PortingSelfTest {
                     public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
                         String name = method.getName();
                         if(name.equals("getName")) return index == 0 ? "alice" : "bob";
-                        if(name.equals("getTotalExperience")) return Integer.valueOf(experience[index]);
-                        if(name.equals("setTotalExperience")) { experience[index] = ((Integer) args[0]).intValue(); writes[0]++; return null; }
+                        if(name.equals("getTotalExperience")) {
+                            if(fault[0] == 5 && index == 0 && ++reads[0] == 2)
+                                experience[1] = 50;
+                            return Integer.valueOf(experience[index]);
+                        }
+                        if(name.equals("setTotalExperience")) {
+                            int value = ((Integer) args[0]).intValue();
+                            if(fault[0] == 1 && index == 0) {
+                                fault[0] = 0;
+                                experience[1] = 50;
+                                throw new IllegalStateException("debit failed");
+                            }
+                            if(fault[0] == 4 && index == 0) {
+                                fault[0] = 0;
+                                throw new IllegalStateException("rollback failed");
+                            }
+                            experience[index] = value; writes[0]++;
+                            if((fault[0] == 2 || fault[0] == 3) && index == 1) {
+                                fault[0] = fault[0] == 3 ? 4 : 0;
+                                throw new IllegalStateException("credit partially failed");
+                            }
+                            return null;
+                        }
                         if(name.equals("setExp")) return null;
                         if(method.getReturnType() == Boolean.TYPE) return Boolean.FALSE;
                         if(method.getReturnType() == Integer.TYPE) return Integer.valueOf(0);
@@ -1737,6 +1760,26 @@ public class PortingSelfTest {
             assertEquals(10, experience[0]); assertEquals(0, experience[1]);
             assertTrue(Queried.transfer("alice", "bob", 2.0));
             assertEquals(8, experience[0]); assertEquals(2, experience[1]);
+            // Изменение получателя между снимком и записью не перезаписывается.
+            fault[0] = 5; reads[0] = 0;
+            int writesBefore = writes[0];
+            assertFalse(Queried.transfer("alice", "bob", 1.0));
+            assertEquals(writesBefore, writes[0]);
+            assertEquals(8, experience[0]); assertEquals(50, experience[1]);
+            fault[0] = 0; experience[1] = 2;
+            // При отказе первой записи другая сторона не должна откатываться.
+            fault[0] = 1;
+            assertFalse(Queried.transfer("alice", "bob", 1.0));
+            assertEquals(8, experience[0]); assertEquals(50, experience[1]);
+            experience[1] = 2;
+            // Частично применённая вторая запись и списание восстанавливаются.
+            fault[0] = 2;
+            assertFalse(Queried.transfer("alice", "bob", 1.0));
+            assertEquals(8, experience[0]); assertEquals(2, experience[1]);
+            // Отказ одного отката не должен мешать попытке отката другого.
+            fault[0] = 3;
+            assertFalse(Queried.transfer("alice", "bob", 1.0));
+            assertEquals(7, experience[0]); assertEquals(2, experience[1]);
             assertTrue(alice.setBalanceChecked((double) Integer.MAX_VALUE));
             assertEquals(Integer.MAX_VALUE, experience[0]);
             com.iCo.system.Accounts accounts = new com.iCo.system.Accounts();
