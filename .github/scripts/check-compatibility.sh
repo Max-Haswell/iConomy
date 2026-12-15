@@ -659,12 +659,22 @@ expect_local 'MIGRATION: раздел v7.21' docs/MIGRATION.md 'Что изме�
 expect_local 'RELEASING: версия v7.21' RELEASING.md '| `v7.21` |'
 expect_local 'COMPATIBILITY: LWC 4.6.41 в v7.21' COMPATIBILITY.md '`4.6.41`'
 
-if python3 - <<'PYV721'
+if python3 - <<'PYV723'
 from pathlib import Path
+import re
+
+root = Path('src/resources')
+
+def lines(path):
+    return Path(path).read_text(encoding='utf-8').splitlines()
+
+def value_lines(path):
+    return [line for line in lines(path)
+            if line.strip() and not line.strip().startswith('#')]
 
 def values(path):
     out = []
-    for line in Path(path).read_text(encoding='utf-8').splitlines():
+    for line in lines(path):
         if line.strip().startswith('#') or not line.strip():
             continue
         if ' # ' in line:
@@ -672,26 +682,114 @@ def values(path):
         out.append(line.rstrip())
     return out
 
-pairs = [('Config.yml', 'Config-ru.yml'), ('Template.yml', 'Template-ru.yml')]
-for en_name, ru_name in pairs:
-    en = Path('src/resources') / en_name
-    ru = Path('src/resources') / ru_name
-    assert en.is_file() and ru.is_file(), ru_name
-    assert values(en) == values(ru), 'YAML values differ: ' + ru_name
-    text = ru.read_text(encoding='utf-8')
-    assert 'Русские описания включены' in text, 'missing RU header: ' + ru_name
-    assert 'Add -Dhaswellcore.language=ru to startup flags' not in text, 'EN hint: ' + ru_name
-    assert any('\u0400' <= ch <= '\u04ff' for ch in text), 'no Cyrillic: ' + ru_name
-for needle in ('Setup Notes', 'Controls how money', 'Messaging Template', 'Color Mapping'):
-    assert needle not in Path('src/resources/Config-ru.yml').read_text(encoding='utf-8'), needle
-    assert needle not in Path('src/resources/Template-ru.yml').read_text(encoding='utf-8'), needle
-print('localized config contract OK')
-PYV721
+def template_keys(path):
+    out = []
+    for line in lines(path):
+        if line.strip().startswith('#') or not line.strip():
+            continue
+        colon = line.find(':')
+        if colon >= 0:
+            out.append(line[:colon].strip())
+    return out
+
+def tokens(path, regex):
+    text = '\n'.join(value_lines(path))
+    return sorted(set(re.findall(regex, text)))
+
+def cyrillic(text):
+    return any('\u0400' <= ch <= '\u04ff' for ch in text)
+
+def is_technical(text):
+    if not text:
+        return True
+    return all(ch in '#-=| .:' or ch.isdigit() for ch in text)
+
+def strip_tokens(value):
+    value = re.sub(r'<[a-z]+>', '', value)
+    value = re.sub(r'\+[A-Za-z0-9_]+', '', value)
+    return value.replace('iConomy', '')
+
+# Config.yml: перевод только комментариев, настройки идентичны.
+assert values(root / 'Config.yml') == values(root / 'Config-ru.yml'), 'Config values differ'
+
+# Template.yml: ключи, +переменные и цвета идентичны; тексты переведены.
+assert template_keys(root / 'Template.yml') == template_keys(root / 'Template-ru.yml'), 'template keys differ'
+assert tokens(root / 'Template.yml', r'\+[A-Za-z0-9_]+') == \
+       tokens(root / 'Template-ru.yml', r'\+[A-Za-z0-9_]+'), 'placeholders differ'
+assert tokens(root / 'Template.yml', r'<[a-z]+>') == \
+       tokens(root / 'Template-ru.yml', r'<[a-z]+>'), 'color tags differ'
+
+# Устаревшая шапка удалена из обоих языковых ресурсов.
+for name in ('Config.yml', 'Config-ru.yml'):
+    text = (root / name).read_text(encoding='utf-8')
+    for stale in ('iConomy 6.0.8b', 'Nijikokun', '@author', '@copyright',
+                  '@license', 'Copyright AniGaiku', '2010-2011'):
+        assert stale not in text, 'stale header %r in %s' % (stale, name)
+assert 'iConomy configuration' in (root / 'Config.yml').read_text(encoding='utf-8')
+assert 'Конфигурация iConomy' in (root / 'Config-ru.yml').read_text(encoding='utf-8')
+assert 'Русские описания включены' in (root / 'Config-ru.yml').read_text(encoding='utf-8')
+assert 'Add -Dhaswellcore.language=ru to startup flags' not in \
+       (root / 'Config-ru.yml').read_text(encoding='utf-8')
+
+# Каждый описательный комментарий RU-файла содержит кириллицу.
+for name in ('Config-ru.yml', 'Template-ru.yml'):
+    for line in lines(root / name):
+        stripped = line.strip()
+        if stripped.startswith('#'):
+            body = stripped[1:].strip()
+            assert cyrillic(body) or is_technical(body), 'English comment in %s: %s' % (name, line)
+
+# В значениях Template-ru.yml не осталось английских слов после удаления тегов.
+for line in value_lines(root / 'Template-ru.yml'):
+    if ':' not in line:
+        continue
+    value = line.split(':', 1)[1]
+    assert not re.search(r'[A-Za-z]{3,}', strip_tokens(value)), 'English message: ' + line
+
+ru_config = (root / 'Config-ru.yml').read_text(encoding='utf-8')
+ru_template = (root / 'Template-ru.yml').read_text(encoding='utf-8')
+for needle in ('Псевдонимы MySQL', 'ip — адрес сервера базы данных',
+               'PostgreSQL по умолчанию', 'Ваш счёт сброшен.', 'Баланс: ',
+               'Статистика iConomy', 'Самые богатые счета', 'Недостаточно средств',
+               'начислено по процентам.'):
+    assert needle in ru_config or needle in ru_template, 'missing RU text: ' + needle
+for needle in ('Setup Notes', 'Controls how money', 'Messaging Template',
+               'Color Mapping', 'Your account has been reset.',
+               'Wealthiest Accounts', 'iConomy Stats', 'Total Accounts',
+               'gained from interest.', 'Could not create account'):
+    assert needle not in ru_config and needle not in ru_template, 'English left: ' + needle
+print('full localized config contract OK')
+PYV723
 then
-    ok "EN/RU конфиги: только комментарии переведены"
+    ok "EN/RU конфиги: описания и сообщения переведены полностью"
 else
-    fail "EN/RU конфиги: значения или переводы расходятся"
+    fail "EN/RU конфиги: остались английские описания/сообщения или старая шапка"
 fi
+
+log "-- Полная русская локализация (v7.23) --"
+expect_local 'Config: нейтральная шапка' src/resources/Config.yml 'iConomy configuration'
+expect_local 'Config-ru: русская шапка' src/resources/Config-ru.yml 'Конфигурация iConomy'
+forbid_local 'Config: без старой версии' src/resources/Config.yml 'iConomy 6.0.8b'
+forbid_local 'Config: без старого автора' src/resources/Config.yml 'Nijikokun'
+forbid_local 'Config-ru: без старой версии' src/resources/Config-ru.yml 'iConomy 6.0.8b'
+forbid_local 'Config-ru: без старого автора' src/resources/Config-ru.yml 'Nijikokun'
+expect_local 'Config-ru: русские псевдонимы БД' src/resources/Config-ru.yml 'Псевдонимы MySQL'
+expect_local 'Config-ru: русский ip' src/resources/Config-ru.yml 'ip — адрес сервера базы данных'
+expect_local 'Template-ru: русские сообщения' src/resources/Template-ru.yml 'Ваш счёт сброшен.'
+expect_local 'Template-ru: русская статистика' src/resources/Template-ru.yml 'Статистика iConomy'
+expect_local 'Template-ru: русская ошибка' src/resources/Template-ru.yml 'Недостаточно средств'
+forbid_local 'Template-ru: без английского reset' src/resources/Template-ru.yml 'Your account has been reset.'
+forbid_local 'Template-ru: без английского top' src/resources/Template-ru.yml 'Wealthiest Accounts'
+expect_local 'JUnit: русские сообщения' test/com/iCo/PortingSelfTest.java 'templateRuMessagesAreLocalized'
+expect_local 'JUnit: нейтральная шапка' test/com/iCo/PortingSelfTest.java 'configHeadersDoNotUseStaleAuthorOrVersion'
+expect_local 'CI: русские сообщения в JAR' .github/workflows/release.yml 'Ваш счёт сброшен.'
+expect_local 'Документация: полная локализация' docs/CONFIG-LOCALIZATION.md 'все сообщения'
+expect_local 'AUDIT-10: отчёт v7.23' AUDIT-10.md 'v7.23'
+expect_local 'AUDIT-8: пометка v7.23' AUDIT-8.md 'Обновление v7.23'
+expect_local 'COMPATIBILITY: раздел v7.23' COMPATIBILITY.md '## 15.'
+expect_local 'ANALYSIS: раздел v7.23' ANALYSIS.md '## 21.'
+expect_local 'MIGRATION: раздел v7.23' docs/MIGRATION.md 'Что изменилось в v7.23'
+expect_local 'RELEASING: версия v7.23' RELEASING.md '| `v7.23` |'
 
 log "-- Заголовки релизов (v7.22) --"
 expect_local 'CI: пост-проверка заголовка' .github/workflows/release.yml 'Verify release title'

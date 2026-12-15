@@ -1,8 +1,6 @@
+# iConomy configuration
 # Add -Dhaswellcore.language=ru to startup flags for Russian descriptions.
-# iConomy 6.0.8b
-# @author     Nijikokun <nijikokun@gmail.com>
-# @license    GPLv2
-# @copyright  Copyright AniGaiku LLC (C) 2010-2011
+# License: GPLv2.
 ##
 # Setup Notes
 #   - Seconds

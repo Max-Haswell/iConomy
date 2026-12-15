@@ -1,8 +1,6 @@
+# Конфигурация iConomy
 # Русские описания включены флагом -Dhaswellcore.language=ru.
-# iConomy 6.0.8b
-# @author     Nijikokun <nijikokun@gmail.com>
-# @license    GPLv2
-# @copyright  Copyright AniGaiku LLC (C) 2010-2011
+# Лицензия: GPLv2.
 ##
 # Примечания по настройке
 # - Секунды
@@ -59,7 +57,7 @@ System:
     Single: false
 
   # Записывать все денежные операции iConomy в журнал.
-  # MiniDB/InventoryDB/OrbDB -> transactions.mini; SQL -> <Table>_transactions.
+  # MiniDB/InventoryDB/OrbDB пишут в transactions.mini; SQL — в таблицу <Table>_transactions.
   Logging:
     Enabled: false
 
@@ -105,24 +103,24 @@ System:
 
   Database:
     # Поддерживаемые базы данных:
-    # Flatfile, FF, mini, minidb
+    # Псевдонимы MiniDB: Flatfile, FF, mini, minidb
     # - Все они соответствуют MiniDB
     ##
-    # item, items, inventory, inventoryDB
+    # Псевдонимы InventoryDB: item, items, inventory, inventoryDB
     # - Все они соответствуют InventoryDB: деньги хранятся в инвентаре
     ##
-    # xp, exp, orb, xpdb, expdb, orbdb
+    # Псевдонимы ExperienceDB: xp, exp, orb, xpdb, expdb, orbdb
     # - Все они соответствуют ExperienceDB: баланс хранится в опыте.
     ##
-    # mysql, mysqldb
+    # Псевдонимы MySQL: mysql, mysqldb
     # - Попытка подключения к MySQL
     #  - Драйверы H2 / SQLite / MySQL / PostgreSQL уже упакованы в JAR:
     #    HaswellCore не скачивает библиотеки, плагин тоже ничего не качает.
     ##
-    # sqlite, sqlite2, sqlite3, sqlitedb
+    # Псевдонимы SQLite: sqlite, sqlite2, sqlite3, sqlitedb
     # - Создание и подключение к SQLite
     ##
-    # postgre, postgreSQL, postgreDB
+    # Псевдонимы PostgreSQL: postgre, postgreSQL, postgreDB
     # - Попытка подключения к PostgreSQL
     Type: 'minidb'
 
@@ -144,22 +142,22 @@ System:
     # URL нужен только для SQL-баз
     ##
     # Укажите полный путь к папке iConomy.
-    # (Mine) G:\MineCraft\plugins\iConomy\
+    # Пример полного пути: G:\MineCraft\plugins\iConomy\
     # У вас путь будет другим, но выглядеть будет примерно так.
     ##
-    # [H2DB Default] h2:path/to/iConomy/folder/iConomy;AUTO_RECONNECT=TRUE
-    # [SQLite Default] sqlite:path/to/iConomy/folder/iConomy.db
+    # H2DB по умолчанию: h2:path/to/iConomy/folder/iConomy;AUTO_RECONNECT=TRUE
+    # SQLite по умолчанию: sqlite:path/to/iConomy/folder/iConomy.db
     ##
     # Серверные базы используют адрес вида ip:port.
-    # ip
+    # ip — адрес сервера базы данных
     # - сетевой адрес сервера
     # - для IPv6 обычно в квадратных скобках [::1]
-    # port
+    # port — порт сервера базы данных
     # - порт, на котором слушает база
     # - по умолчанию: 3306 для MySQL, 5432 для PostgreSQL
     ##
-    # [MySQL Default] mysql://localhost:3306/iConomy
-    # [Postgre Default] postgresql://localhost:5740/iConomy
+    # MySQL по умолчанию: mysql://localhost:3306/iConomy
+    # PostgreSQL по умолчанию: postgresql://localhost:5740/iConomy
     URL: 'mysql://localhost:3306/iConomy'
 
     # Логин и пароль для серверных баз

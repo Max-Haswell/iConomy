@@ -43,8 +43,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -1120,10 +1124,42 @@ public class PortingSelfTest {
 
     @Test
     public void localizedConfigResourcesKeepYamlValues() throws Exception {
+        // Config.yml: переводятся ТОЛЬКО комментарии, настройки идентичны.
         assertEquals(valuesOnly(resourceText("Config.yml")),
                 valuesOnly(resourceText("Config-ru.yml")));
-        assertEquals(valuesOnly(resourceText("Template.yml")),
-                valuesOnly(resourceText("Template-ru.yml")));
+    }
+
+    @Test
+    public void templateRuMessagesAreLocalized() throws Exception {
+        String en = resourceText("Template.yml");
+        String ru = resourceText("Template-ru.yml");
+        // Ключи, +переменные и цветовые теги обязаны совпасть побуквенно.
+        assertEquals(templateKeys(en), templateKeys(ru));
+        assertEquals(tokens(en, "\\+[A-Za-z0-9_]+"), tokens(ru, "\\+[A-Za-z0-9_]+"));
+        assertEquals(tokens(en, "<[a-z]+>"), tokens(ru, "<[a-z]+>"));
+
+        assertTrue(ru.contains("Ваш счёт сброшен."));
+        assertTrue(ru.contains("Баланс: "));
+        assertTrue(ru.contains("Самые богатые счета"));
+        assertTrue(ru.contains("Недостаточно средств"));
+        assertTrue(ru.contains("начислено по процентам."));
+        assertFalse(ru.contains("Your account has been reset."));
+        assertFalse(ru.contains("Wealthiest Accounts"));
+        assertFalse(ru.contains("gained from interest."));
+    }
+
+    @Test
+    public void configHeadersDoNotUseStaleAuthorOrVersion() throws Exception {
+        for (String name : new String[] {"Config.yml", "Config-ru.yml"}) {
+            String text = resourceText(name);
+            assertFalse(name + ": старая версия", text.contains("iConomy 6.0.8b"));
+            assertFalse(name + ": старый автор", text.contains("Nijikokun"));
+            assertFalse(name + ": @author", text.contains("@author"));
+            assertFalse(name + ": @copyright", text.contains("@copyright"));
+            assertFalse(name + ": старый copyright", text.contains("Copyright AniGaiku"));
+        }
+        assertTrue(resourceText("Config-ru.yml").contains("Конфигурация iConomy"));
+        assertTrue(resourceText("Config.yml").contains("iConomy configuration"));
     }
 
     @Test
@@ -1145,14 +1181,24 @@ public class PortingSelfTest {
             assertFalse(ruConfig.contains("Setup Notes"));
             assertTrue(ruTemplate.contains("Шаблон сообщений"));
             assertFalse(ruTemplate.contains("Messaging Template"));
+            assertTrue(ruTemplate.contains("Ваш счёт сброшен."));
+            assertTrue(ruTemplate.contains("Баланс: "));
+            assertFalse(ruTemplate.contains("Your account has been reset."));
+            assertFalse(ruConfig.contains("iConomy 6.0.8b"));
+            assertFalse(ruConfig.contains("Nijikokun"));
 
             System.setProperty("haswellcore.language", "en");
             iConomy.directory = english;
             Common.extract("Config.yml", "Template.yml");
             String enConfig = new String(Files.readAllBytes(
                     new File(english, "Config.yml").toPath()), Charset.forName("UTF-8"));
+            String enTemplate = new String(Files.readAllBytes(
+                    new File(english, "Template.yml").toPath()), Charset.forName("UTF-8"));
             assertTrue(enConfig.contains("Setup Notes"));
             assertFalse(enConfig.contains("Примечания по настройке"));
+            assertFalse(enConfig.contains("iConomy 6.0.8b"));
+            assertTrue(enTemplate.contains("Your account has been reset."));
+            assertFalse(enTemplate.contains("Ваш счёт сброшен."));
         } finally {
             if (old == null) System.clearProperty("haswellcore.language");
             else System.setProperty("haswellcore.language", old);
@@ -1176,6 +1222,32 @@ public class PortingSelfTest {
             input.close();
         }
         return new String(output.toByteArray(), Charset.forName("UTF-8"));
+    }
+
+    private static List<String> templateKeys(String text) {
+        List<String> result = new ArrayList<String>();
+        for (String line : text.split("\\r\\n|\\n|\\r", -1)) {
+            if (line.trim().startsWith("#") || line.trim().isEmpty())
+                continue;
+            int colon = line.indexOf(':');
+            if (colon >= 0)
+                result.add(line.substring(0, colon).trim());
+        }
+        return result;
+    }
+
+    private static List<String> tokens(String text, String regex) {
+        StringBuilder values = new StringBuilder();
+        for (String line : text.split("\\r\\n|\\n|\\r", -1)) {
+            if (line.trim().startsWith("#") || line.trim().isEmpty())
+                continue;
+            values.append(line).append('\n');
+        }
+        Set<String> unique = new TreeSet<String>();
+        Matcher matcher = Pattern.compile(regex).matcher(values.toString());
+        while (matcher.find())
+            unique.add(matcher.group());
+        return new ArrayList<String>(unique);
     }
 
     private static List<String> valuesOnly(String text) {

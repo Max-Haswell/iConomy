@@ -31,63 +31,63 @@
 # &9 `b синий
 #
 # Для чёрного: <black>, `k или &0
-# Пример с угловыми скобками: <green>Hi I'm green! <white>Now White!?
-# Пример с &: &2Hi I'm green! &fNow White!?
-# Пример с `: `GHi I'm green! `wNow White!?
-# Пример со всеми способами: `GI'm Green, &fWhite, <yellow>and Yellow!
+# Пример с угловыми скобками: <green>Привет, я зелёный! <white>А теперь белый!?
+# Пример с &: &2Привет, я зелёный! &fА теперь белый!?
+# Пример с `: `GПривет, я зелёный! `wА теперь белый!?
+# Пример со всеми способами: `GЯ зелёный, &fбелый, <yellow>и жёлтый!
 ##
 # Дополнительный тег для объявления о процентах
 # +bank,+b = название банка
 ##
 
 tag:
-    money: "<green>[<white>Money<green>] "
+    money: "<green>[<white>Деньги<green>] "
 
 personal:
-    balance: "<green>Balance: <white>+balance"
-    reset: "<rose>Your account has been reset."
-    set: "<green>Your balance has been changed to <white>+amount"
-    debit: "<rose>Your account had <white>+amount<rose> debited."
-    credit: "<white>+amount<green> was credited into your account."
-    status: "<green>Account status is currently <white>+status<green>."
+    balance: "<green>Баланс: <white>+balance"
+    reset: "<rose>Ваш счёт сброшен."
+    set: "<green>Ваш баланс изменён на <white>+amount"
+    debit: "<rose>С вашего счёта списано <white>+amount<rose>."
+    credit: "<white>+amount<green> зачислено на ваш счёт."
+    status: "<green>Текущий статус счёта: <white>+status<green>."
 
 player:
-    set: "<green>+name's balance has been changed to <white>+amount"
-    balance: "<green>+name's Balance: <white>+balance"
-    reset: "<white>+name's <rose>account has been reset."
-    credit: "<white>+name's <green>account had <white>+amount<green> credited."
-    debit: "<white>+name's <rose>account had <white>+amount<rose> debited."
-    status: "<white>+name's <green>account status is <white>+status<green>."
+    set: "<green>Баланс игрока <white>+name<green> изменён на <white>+amount"
+    balance: "<green>Баланс игрока <white>+name<green>: <white>+balance"
+    reset: "<rose>Счёт игрока <white>+name<rose> сброшен."
+    credit: "<green>На счёт игрока <white>+name<green> зачислено <white>+amount<green>."
+    debit: "<rose>Со счёта игрока <white>+name<rose> списано <white>+amount<rose>."
+    status: "<green>Статус счёта игрока <white>+name<green>: <white>+status<green>."
 
 payment:
-    self: "<rose>Sorry, you cannot send money to yourself."
-    to: "<green>You have sent <white>+amount<green> to <white>+name<green>."
-    from: "<white>+name<green> has sent you <white>+amount<green>."
+    self: "<rose>Нельзя перевести деньги самому себе."
+    to: "<green>Вы перевели <white>+amount<green> игроку <white>+name<green>."
+    from: "<white>+name<green> перевёл вам <white>+amount<green>."
 
 statistics:
-    opening: "<green>-----[ <white>iConomy Stats <green>]-----"
-    total:  "<gray>Total +currency: <white>+amount"
-    average: "<gray>Average +currency: <white>+amount"
-    accounts: "<gray>Total Accounts: <white>+amount"
+    opening: "<green>-----[ <white>Статистика iConomy <green>]-----"
+    total:  "<gray>Всего +currency: <white>+amount"
+    average: "<gray>В среднем +currency: <white>+amount"
+    accounts: "<gray>Всего счетов: <white>+amount"
 
 interest:
-    announcement: "+amount <green>gained from interest."
+    announcement: "+amount <green>начислено по процентам."
 
 accounts:
-    empty: "<rose>Deleted <white>all<rose> accounts."
-    purge: "<rose>All inactive accounts were purged."
-    create: "<green>Created account with the name <white>+name<green>."
-    remove: "<green>Deleted account: <white>+name<green>."
-    status: "<green>Account status is now <white>+status<green>."
+    empty: "<rose>Удалены <white>все<rose> счета."
+    purge: "<rose>Все неактивные счета удалены."
+    create: "<green>Создан счёт с именем <white>+name<green>."
+    remove: "<green>Удалён счёт: <white>+name<green>."
+    status: "<green>Статус счёта теперь <white>+status<green>."
 
 top:
-    opening: "<green>-----[ <white>Wealthiest Accounts <green>]-----"
+    opening: "<green>-----[ <white>Самые богатые счета <green>]-----"
     item: "<gray>+i. <green>+name <gray>- <white>+amount"
 
 error:
-    online: "<rose>Sorry, nobody else is online."
-    exists: "<rose>Account already exists."
-    create: "<rose>Could not create account with the name <white>+name<rose>."
-    remove: "<rose>Could not remove account with the name <white>+name<rose>."
-    account: "<rose>Account <white>+name<rose> does not exist."
-    funds: "<rose>Sorry, you do not have enough funds to do that."
+    online: "<rose>Кроме вас никто не в сети."
+    exists: "<rose>Такой счёт уже существует."
+    create: "<rose>Не удалось создать счёт с именем <white>+name<rose>."
+    remove: "<rose>Не удалось удалить счёт с именем <white>+name<rose>."
+    account: "<rose>Счёт <white>+name<rose> не существует."
+    funds: "<rose>Недостаточно средств для этой операции."
