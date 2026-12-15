@@ -49,7 +49,8 @@ public class Take extends Handler {
         }
 
         Account account = new Account(name);
-        account.getHoldings().subtract(amount);
+        if(!account.getHoldings().subtractChecked(amount))
+            throw new InvalidUsage("<rose>Balance update failed or was cancelled.");
 
         template.set(Template.Node.PLAYER_DEBIT);
         template.add("name", name);

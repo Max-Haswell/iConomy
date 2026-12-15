@@ -14,8 +14,8 @@
 
 | Проект | Ветка | Роль | Ключевая версия |
 |---|---|---|---|
-| [HaswellCore](https://github.com/Max-Haswell/HaswellCore) | `arena/26aeb1cc-crucible-haswell` | Серверное ядро: форк Crucible/Thermos, CraftBukkit + Forge для MC 1.7.10. **Содержит собственные исходники Bukkit API** (`bukkit/`) | `org.bukkit:bukkit:1.7.9-R0.3-SNAPSHOT`, CraftBukkit `v1_7_R4` |
-| [LWC](https://github.com/Max-Haswell/LWC) | `arena/8f1b5ccc-lwc` | Защита сундуков/печей; списывает деньги за защиты, проверяет права | `4.6.41`, `spigot-api:1.8.8-R0.1-SNAPSHOT`, VaultAPI 1.7 |
+| [HaswellCore](https://github.com/Max-Haswell/HaswellCore) | `arena/26aeb1cc-crucible-haswell` | Серверное ядро: форк Crucible/Thermos, CraftBukkit + Forge для MC 1.7.10. **Содержит собственные исходники Bukkit API** (`bukkit/`) | `org.bukkit:bukkit:1.7.10-R0.1-SNAPSHOT`, CraftBukkit `v1_7_R4` |
+| [LWC](https://github.com/Max-Haswell/LWC) | `arena/8f1b5ccc-lwc` | Защита сундуков/печей; списывает деньги за защиты, проверяет права | `4.6.42`, `spigot-api:1.8.8-R0.1-SNAPSHOT`, VaultAPI 1.7 |
 | [PermissionsEx](https://github.com/Max-Haswell/PermissionsEx) | `arena/324fa2da-permissionsex` | Права игроков/групп; реализует SuperPerms | `ru.tehkode:PermissionsEx` (`${revision}`), `bukkit:1.8.8-R0.1-SNAPSHOT` |
 
 Сам iConomy: `com.iCo`, `main: com.iCo.iConomy`, команда `/money` (алиасы `iConomy`, `iCo`),
@@ -27,7 +27,7 @@
 ## 1. HaswellCore — самый жёсткий контракт
 
 Ядро задаёт **бинарный** API, с которым плагин работает в рантайме. Важно, что плагин
-скомпилирован против `1.7.9-R0.2`, а ядро предоставляет `1.7.9-R0.3-SNAPSHOT`.
+скомпилирован против `1.7.9-R0.2`, а ядро предоставляет `1.7.10-R0.1-SNAPSHOT`.
 
 | Метод / возможность | В ядре | Используется в iConomy |
 |---|---|---|
@@ -64,7 +64,7 @@
 - `InventoryDB` по-прежнему хранит деньги в предметах и пишет `players/*.dat` ядра. Формат
   1.7.10 совпадает, данные модов сохраняются, но режим остаётся хрупким: для рабочего
   сервера надёжнее `MiniDB`/`H2DB`.
-- Плагин собран против `1.7.9-R0.2`, ядро даёт `1.7.9-R0.3-SNAPSHOT`; любые новые вызовы
+- Плагин собран против `1.7.9-R0.2`, ядро даёт `1.7.10-R0.1-SNAPSHOT`; любые новые вызовы
   Bukkit API нужно сверять с `HaswellCore/bukkit/` — проверка в CI ловит дрейф сигнатур.
 - С `v7.15` SQL-бэкенды работают через HikariCP, вендорный DbUtils заменён на
   `commons-dbutils:1.7` из Maven Central; обе библиотеки упакованы в JAR, поэтому

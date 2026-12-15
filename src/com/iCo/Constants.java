@@ -61,8 +61,8 @@ public class Constants {
 
         private Nodes(String node, Object value) {
             this.node = node;
-            this.value = value;
-            this.defaultValue = value;
+            this.defaultValue = copyValue(value);
+            this.value = copyValue(this.defaultValue);
         }
 
         public String getNode() {
@@ -148,10 +148,14 @@ public class Constants {
         }
     }
 
+    private static Object copyValue(Object value) {
+        return value instanceof List ? new ArrayList<Object>((List<?>) value) : value;
+    }
+
     /** Возвращает все узлы к значениям по умолчанию (используется при /reload). */
     public static void reset() {
         for(Nodes n : Nodes.values())
-            n.setValue(n.defaultValue);
+            n.setValue(copyValue(n.defaultValue));
     }
 
     public static void load(File configuration) {

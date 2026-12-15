@@ -116,8 +116,8 @@ check_ref "${LWC_REPO}" "${LWC_REF}"
 check_ref "${PEX_REPO}" "${PEX_REF}"
 
 log "-- HaswellCore (серверное ядро, Bukkit API) --"
-expect_remote "Bukkit API 1.7.9-R0.3-SNAPSHOT" "${HC_REPO}" "${HC_REF}" \
-    "bukkit/pom.xml" "1.7.9-R0.3-SNAPSHOT"
+expect_remote "Bukkit API 1.7.10-R0.1-SNAPSHOT" "${HC_REPO}" "${HC_REF}" \
+    "bukkit/pom.xml" "1.7.10-R0.1-SNAPSHOT"
 expect_remote "getOnlinePlayers() возвращает Collection" "${HC_REPO}" "${HC_REF}" \
     "bukkit/src/main/java/org/bukkit/Server.java" "Collection<? extends Player> getOnlinePlayers()"
 expect_remote "Material.getMaterial(int) сохранён" "${HC_REPO}" "${HC_REF}" \
@@ -134,8 +134,8 @@ expect_remote "spigot-api 1.8.8" "${LWC_REPO}" "${LWC_REF}" \
     "core/pom.xml" "1.8.8-R0.1-SNAPSHOT"
 expect_remote "VaultAPI в зависимостях" "${LWC_REPO}" "${LWC_REF}" \
     "core/pom.xml" "VaultAPI"
-expect_remote "LWC 4.6.41" "${LWC_REPO}" "${LWC_REF}" \
-    "core/pom.xml" "<version>4.6.41</version>"
+expect_remote "LWC 4.6.42" "${LWC_REPO}" "${LWC_REF}" \
+    "core/pom.xml" "<version>4.6.42</version>"
 expect_remote "iConomyCurrency ищет com.iCo6.system.Accounts" "${LWC_REPO}" "${LWC_REF}" \
     "core/src/main/java/com/griefcraft/integration/currency/iConomyCurrency.java" 'Class.forName("com.iCo6.system.Accounts")'
 expect_remote "iConomyCurrency ищет com.iCo6.iConomy.format" "${LWC_REPO}" "${LWC_REF}" \
@@ -331,7 +331,7 @@ expect_local "единая проверка конечных сумм" "src/com/
 expect_local "setBalance отклоняет NaN/Infinity" "src/com/iCo/system/Queried.java" "!Common.isFinite(balance)"
 expect_local "LIMIT /money top ограничен" "src/com/iCo/system/Queried.java" "Common.boundedTop(amount)"
 expect_local "статус плоских БД читается из MiniDB" "src/com/iCo/system/Queried.java" "return miniStatus(name);"
-expect_local "журнал процентов только по факту" "src/com/iCo/system/Queried.java" "if(applied && Constants.Nodes.Logging.getBoolean())"
+expect_local "журнал процентов только по факту" "src/com/iCo/system/Queried.java" 'logBalanceChange("Interest", name, original, balance);'
 expect_local "удаление MiniDB не воскрешает счёт" "src/com/iCo/IO/mini/Mini.java" "this.pushedIndexes.remove(index);"
 expect_local "ошибка записи MiniDB не теряется" "src/com/iCo/IO/mini/Mini.java" "throw new IllegalStateException"
 expect_local "MiNiDB читает UTF-8" "src/com/iCo/IO/mini/file/Manager.java" "Files.readAllLines("
@@ -505,7 +505,7 @@ expect_local 'Queried: создание не шлёт событие повто�
 expect_local 'Queried: отказ очистки инвентаря' src/com/iCo/system/Queried.java 'if(!cleared)'
 expect_local 'Queried: статус только 0 или 1' src/com/iCo/system/Queried.java 'if(status != 0 && status != 1)'
 expect_local 'Queried: credit после debit' src/com/iCo/system/Queried.java 'if (debit.isCancelled())'
-expect_local 'Queried: батч процентов без пустых строк' src/com/iCo/system/Queried.java 'parameters.toArray(new Object[parameters.size()][])'
+expect_local 'Queried: CAS процентов' src/com/iCo/system/Queried.java 'SET balance = ? WHERE username = ? AND balance = ?'
 expect_local 'Interest: сумма не живёт между игроками' src/com/iCo/system/Interest.java 'double amount = 0.0;'
 expect_local 'Vault: тип ответа по имени константы' src/com/iCo/util/VaultBridge.java 'String expected = type == 0 ? "SUCCESS"'
 expect_local 'Vault: запасная форма валюты' src/com/iCo/util/VaultBridge.java 'value = values.get(0);'
@@ -565,8 +565,8 @@ expect_local 'RELEASING: версия v7.20' RELEASING.md '| `v7.20` |'
 expect_local 'JUnit: седьмой аудит' test/com/iCo/PortingSelfTest.java 'Седьмой полный аудит (v7.20)'
 expect_local 'NBT self-test: неизвестный класс' tools/NBTSelfTest.java 'неизвестный класс тега'
 expect_local 'CI: self-test генератора notes' .github/workflows/release.yml 'release-notes.py --self-test'
-expect_remote "LWC 4.6.41 (обновление контракта v7.21)" "${LWC_REPO}" "${LWC_REF}" \
-    "core/pom.xml" "<version>4.6.41</version>"
+expect_remote "LWC 4.6.42 (текущий контракт)" "${LWC_REPO}" "${LWC_REF}" \
+    "core/pom.xml" "<version>4.6.42</version>"
 expect_local 'COMPATIBILITY: LWC 4.6.41' COMPATIBILITY.md '### Контракт LWC 4.6.41'
 expect_local 'Parser: результат сопоставления' src/com/iCo/command/Parser.java 'public boolean hasMatch()'
 expect_local 'Parser: matched выставляется' src/com/iCo/command/Parser.java 'this.matched = true;'
@@ -592,7 +592,7 @@ expect_local 'Queried: перевод проверяет запись' src/com/i
 expect_local 'Queried: перевод без долга' src/com/iCo/system/Queried.java 'fromEnding < 0.0 || toEnding < 0.0'
 expect_local 'Queried: SQL сверяет исходный баланс' src/com/iCo/system/Queried.java 'AND balance = ?'
 expect_local 'Queried: проценты без removed' src/com/iCo/system/Queried.java 'if(isRemoved(name))'
-expect_local 'Queried: OrbDB без ложного успеха' src/com/iCo/system/Queried.java 'applied = setBalanceQuietly(name, balance);'
+expect_local 'Queried: результат записи процентов' src/com/iCo/system/Queried.java 'changed = setBalanceQuietly(name, balance);'
 expect_local 'Interest: неотрицательный баланс' src/com/iCo/system/Interest.java 'nonNegativeBalance(balance, amount)'
 expect_local 'Interest: announce без сервера' src/com/iCo/system/Interest.java 'if(iConomy.Server == null)'
 expect_local 'Vault: proxy в обработчике' src/com/iCo/util/VaultBridge.java 'return handle(proxy, target, method, args, responseClass);'

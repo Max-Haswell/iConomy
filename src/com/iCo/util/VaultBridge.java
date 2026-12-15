@@ -4,6 +4,7 @@ import com.iCo.Constants;
 import com.iCo.iConomy;
 import com.iCo.system.Account;
 import com.iCo.system.Accounts;
+import com.iCo.system.Queried;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -181,7 +182,7 @@ public final class VaultBridge {
     private static Object accountAmount(String name, Object[] args) {
         String account = accountName(args);
         if(account == null)
-            return name.equals("hasAccount") ? Boolean.FALSE : Double.valueOf(0.0);
+            return name.equals("getBalance") ? Double.valueOf(0.0) : Boolean.FALSE;
 
         Accounts accounts = iConomy.getAccounts();
         if(name.equals("getBalance")) {
@@ -237,7 +238,8 @@ public final class VaultBridge {
         if(!Common.isFinite(updated))
             return response(responseClass, 0.0, balance, 1, "iConomy: переполнение баланса");
 
-        holder.getHoldings().setBalance(updated);
+        if(!Queried.setBalanceChecked(account, updated))
+            return response(responseClass, 0.0, balance, 1, "iConomy: не удалось записать баланс");
         return response(responseClass, amount, updated, 0, null);
     }
 

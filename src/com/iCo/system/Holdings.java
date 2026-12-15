@@ -50,40 +50,36 @@ public class Holdings {
         Messaging.send(player, tag + template.parseRaw());
     }
 
-    public void add(double amount) {
-        if(!validOperation(amount))
-            return;
-        double balance = this.getBalance();
-        double ending = (balance + amount);
+    public void add(double amount) { addChecked(amount); }
 
-        this.math(amount, balance, ending);
+    public boolean addChecked(double amount) {
+        if(!validOperation(amount)) return false;
+        double balance = getBalance();
+        return math(amount, balance, balance + amount);
     }
 
-    public void subtract(double amount) {
-        if(!validOperation(amount))
-            return;
-        double balance = this.getBalance();
-        double ending = (balance - amount);
+    public void subtract(double amount) { subtractChecked(amount); }
 
-        this.math(amount, balance, ending);
+    public boolean subtractChecked(double amount) {
+        if(!validOperation(amount)) return false;
+        double balance = getBalance();
+        return math(amount, balance, balance - amount);
     }
 
     public void divide(double amount) {
-        if(!validOperation(amount))
-            return;
-        double balance = this.getBalance();
-        double ending = (balance / amount);
-
-        this.math(amount, balance, ending);
+        if(!validOperation(amount)) return;
+        double balance = getBalance();
+        math(amount, balance, balance / amount);
     }
 
     public void multiply(double amount) {
-        if(!validOperation(amount))
-            return;
-        double balance = this.getBalance();
-        double ending = (balance * amount);
+        if(!validOperation(amount)) return;
+        double balance = getBalance();
+        math(amount, balance, balance * amount);
+    }
 
-        this.math(amount, balance, ending);
+    public boolean setBalanceChecked(double balance) {
+        return Queried.setBalanceChecked(name, balance);
     }
 
     /** Публичный API не должен инвертировать операцию отрицательной суммой. */
@@ -113,13 +109,13 @@ public class Holdings {
         return Common.isFinite(amount) && amount > this.getBalance();
     }
 
-    private void math(double amount, double balance, double ending) {
+    private boolean math(double amount, double balance, double ending) {
         // Переполнение double, деление на ноль или NaN не должны попадать в БД:
         // иначе баланс становится бесконечным и ломает всю экономику сервера.
         if (!Common.isFinite(ending)) {
             Common.warn("[iCo] Операция над балансом " + name
                     + " отменена: результат не является конечным числом.");
-            return;
+            return false;
         }
 
         HoldingsUpdate Event = new HoldingsUpdate(this.name, balance, ending, amount);
@@ -133,10 +129,11 @@ public class Holdings {
             if(!Common.isFinite(result)) {
                 Common.warn("[iCo] Событие изменило баланс " + name
                         + " на неконечное число; правка отменена.");
-                return;
+                return false;
             }
-            setBalance(result);
+            return setBalanceChecked(result);
         }
+        return false;
     }
 
     @Override

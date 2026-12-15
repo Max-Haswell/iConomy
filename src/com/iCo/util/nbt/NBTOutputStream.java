@@ -208,6 +208,8 @@ public final class NBTOutputStream implements Closeable {
         } catch (IllegalArgumentException ex) {
             throw new IOException("Invalid TAG_List element type: " + clazz, ex);
         }
+        if(childType == NBTConstants.TYPE_END && size != 0)
+            throw new IOException("TAG_End not permitted in a non-empty list");
         os.writeByte(childType);
         os.writeInt(size);
         for (int i = 0; i < size; i++) {

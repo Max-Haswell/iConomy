@@ -1208,6 +1208,124 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    public void configurationDefaultsSurviveMutableValue() {
+        Constants.reset();
+        try {
+            ((List<String>) Constants.Nodes.Major.getValue()).add("unexpected");
+            Constants.reset();
+            assertTrue(Constants.Nodes.Major.getStringList().isEmpty());
+        } finally {
+            Constants.reset();
+        }
+    }
+
+    @Test
+    public void vaultMissingAccountHasBooleanResult() throws Exception {
+        java.lang.reflect.Method method = VaultBridge.class.getDeclaredMethod(
+                "accountAmount", String.class, Object[].class);
+        method.setAccessible(true);
+        assertEquals(Boolean.FALSE, method.invoke(null, "has", new Object[] { null }));
+        assertEquals(Boolean.FALSE, method.invoke(null, "hasAccount", new Object[] { null }));
+        assertEquals(Double.valueOf(0.0), method.invoke(null, "getBalance", new Object[] { null }));
+    }
+
+    @Test
+    public void checkedBalanceReportsInvalidAndPersistsValidChange() throws Exception {
+        File dir = Files.createTempDirectory("iconomy-checked-balance").toFile();
+        File previousDir = iConomy.directory;
+        Database previousDatabase = iConomy.Database;
+        try {
+            iConomy.directory = dir;
+            iConomy.Database = new Database("MiniDB", "", "", "");
+            Queried.reset();
+            assertFalse(Queried.setBalanceChecked("alice", Double.NaN));
+            assertTrue(Queried.setBalanceChecked("alice", 12.5));
+            assertEquals("12.5", new Mini(dir.getPath(), "accounts.mini")
+                    .getArguments("alice").getValue("balance"));
+        } finally {
+            if(iConomy.Database != null) iConomy.Database.close();
+            Queried.reset();
+            iConomy.Database = previousDatabase;
+            iConomy.directory = previousDir;
+            cleanup(dir);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void interestSkipsStaleSnapshotsAndReportsOnlyApplied() throws Exception {
+        File dir = Files.createTempDirectory("iconomy-interest-cas").toFile();
+        File oldDir = iConomy.directory;
+        Database oldDatabase = iConomy.Database;
+        try {
+            iConomy.directory = dir;
+            iConomy.Database = new Database("MiniDB", "", "", "");
+            Queried.reset();
+            assertTrue(Queried.setBalanceChecked("alice", 20.0));
+            LinkedHashMap<String, HashMap<String, Object>> updates = new LinkedHashMap<String, HashMap<String, Object>>();
+            HashMap<String, Object> data = new HashMap<String, Object>();
+            data.put("original", 10.0);
+            data.put("balance", 11.0);
+            updates.put("alice", data);
+            java.lang.reflect.Method apply = Queried.class.getDeclaredMethod("applyInterest", LinkedHashMap.class);
+            apply.setAccessible(true);
+            assertTrue(((List<String>) apply.invoke(null, updates)).isEmpty());
+            assertEquals("20.0", new Mini(dir.getPath(), "accounts.mini").getArguments("alice").getValue("balance"));
+            data.put("original", 20.0);
+            data.put("balance", 22.0);
+            assertEquals(Arrays.asList("alice"), apply.invoke(null, updates));
+            assertEquals("22.0", new Mini(dir.getPath(), "accounts.mini").getArguments("alice").getValue("balance"));
+        } finally {
+            if(iConomy.Database != null) iConomy.Database.close();
+            Queried.reset();
+            iConomy.Database = oldDatabase;
+            iConomy.directory = oldDir;
+            cleanup(dir);
+        }
+    }
+
+    @Test
+    public void checkedHoldingsReflectSuccessAndInvalidAmounts() throws Exception {
+        File dir = Files.createTempDirectory("iconomy-checked-holdings").toFile();
+        File oldDir = iConomy.directory;
+        Database oldDatabase = iConomy.Database;
+        try {
+            iConomy.directory = dir;
+            iConomy.Database = new Database("MiniDB", "", "", "");
+            Queried.reset();
+            com.iCo.system.Holdings holdings = new com.iCo.system.Holdings("alice");
+            assertTrue(holdings.setBalanceChecked(10.0));
+            assertFalse(holdings.addChecked(Double.NaN));
+            assertTrue(holdings.addChecked(2.0));
+            assertTrue(holdings.subtractChecked(1.0));
+            assertEquals(11.0, holdings.getBalance(), 0.0);
+        } finally {
+            if(iConomy.Database != null) iConomy.Database.close();
+            Queried.reset();
+            iConomy.Database = oldDatabase;
+            iConomy.directory = oldDir;
+            cleanup(dir);
+        }
+    }
+
+    @Test
+    public void nonEmptyEndTagListIsRejected() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        NBTOutputStream out = new NBTOutputStream(bytes, false);
+        try {
+            out.writeTag(new ListTag<com.iCo.util.nbt.EndTag>("bad",
+                    com.iCo.util.nbt.EndTag.class,
+                    Collections.singletonList(new com.iCo.util.nbt.EndTag())));
+            fail("Непустой TAG_End список должен отклоняться");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage().contains("TAG_End"));
+        } finally {
+            out.close();
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)

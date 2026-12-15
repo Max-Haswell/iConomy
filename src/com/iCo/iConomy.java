@@ -1,14 +1,12 @@
 package com.iCo;
 
 import java.io.File;
-import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.logging.Logger;
 
@@ -125,18 +123,8 @@ public class iConomy extends JavaPlugin {
             // /reload: сбрасываем кэш разобранного YAML, чтобы правки шаблонов
             // администратором подхватились без перезапуска ядра.
             Template.clearCache();
-            Template startupTemplate = new Template(directory.getPath(), "Template.yml");
-
-            // Upgrade Template to 6.0.9b
-            LinkedHashMap<String, String> nodes = new LinkedHashMap<String, String>();
-            nodes.put("top.opening", "<green>-----[ <white>Wealthiest Accounts <green>]-----");
-            nodes.put("top.item", "<gray>+i. <green>+name <gray>- <white>+amount");
-
-            try {
-                startupTemplate.update(nodes);
-            } catch (IOException ex) {
-                Common.warn("Не удалось обновить Template.yml: " + ex.getMessage());
-            }
+            // Существующий шаблон администратора не перезаписывается: даже
+            // добавление отсутствующих узлов через Bukkit YAML стирает комментарии.
 
             // JDBC-драйверы упакованы в JAR. Раньше плагин качал их по HTTP
             // с мёртвого mirror.nexua.org в ./lib, но PluginClassLoader ядра

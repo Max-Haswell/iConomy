@@ -49,7 +49,8 @@ public class Set extends Handler {
         }
 
         Account account = new Account(name);
-        account.getHoldings().setBalance(amount);
+        if(!account.getHoldings().setBalanceChecked(amount))
+            throw new InvalidUsage("<rose>Balance update failed or was cancelled.");
 
         template.set(Template.Node.PLAYER_SET);
         template.add("name", name);

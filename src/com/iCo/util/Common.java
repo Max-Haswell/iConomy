@@ -362,7 +362,7 @@ public class Common {
      *
      * <p>Плагин компилируется против Bukkit 1.7.9-R0.2, где
      * {@code Server.getOnlinePlayers()} возвращает {@code Player[]}. Ядро
-     * HaswellCore (Bukkit 1.7.9-R0.3-SNAPSHOT / CraftBukkit 1.7.10) объявляет
+     * HaswellCore (Bukkit 1.7.10-R0.1-SNAPSHOT / CraftBukkit 1.7.10) объявляет
      * тот же метод как {@code Collection<? extends Player>}, а старый вариант
      * оставляет под именем {@code _INVALID_getOnlinePlayers()}. Прямой вызов
      * из скомпилированного плагина приводит к {@code NoSuchMethodError} на

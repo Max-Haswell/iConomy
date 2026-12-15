@@ -50,7 +50,8 @@ public class Give extends Handler {
         }
 
         Account account = new Account(name);
-        account.getHoldings().add(amount);
+        if(!account.getHoldings().addChecked(amount))
+            throw new InvalidUsage("<rose>Balance update failed or was cancelled.");
 
         template.set(Template.Node.PLAYER_CREDIT);
         template.add("name", name);

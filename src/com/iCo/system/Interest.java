@@ -46,9 +46,6 @@ public class Interest implements Runnable {
                min = Constants.Nodes.InterestMin.getDouble(),
                max = Constants.Nodes.InterestMax.getDouble();
         
-        String table = Queried.safeTableName(Constants.Nodes.DatabaseTable.toString());
-        String query = "UPDATE " + table + " SET balance = ? WHERE username = ?";
-
         for(String name: players) {
             if(!Accounts.exists(name))
                 continue;
@@ -101,12 +98,12 @@ public class Interest implements Runnable {
         if(queries.isEmpty())
             return;
 
-        Queried.doInterest(query, queries);
+        List<String> applied = Queried.applyInterest(queries);
 
         // System.Interest.Announce.Enabled раньше читался из конфигурации,
         // но нигде не использовался: узел interest.announcement оставался мёртвым.
         if(Constants.Nodes.InterestAnnounce.getBoolean())
-            announce(queries);
+            announce(queries, applied);
     }
 
     /** Отрицательный процент не должен создавать долг. */
@@ -114,10 +111,12 @@ public class Interest implements Runnable {
         return balance + amount >= 0.0;
     }
 
-    private void announce(LinkedHashMap<String, HashMap<String, Object>> queries) {
+    private void announce(LinkedHashMap<String, HashMap<String, Object>> queries, List<String> applied) {
         if(iConomy.Server == null)
             return;
         for(java.util.Map.Entry<String, HashMap<String, Object>> entry : queries.entrySet()) {
+            if(!applied.contains(entry.getKey()))
+                continue;
             org.bukkit.entity.Player player = iConomy.Server.getPlayer(entry.getKey());
             if(player == null)
                 continue;

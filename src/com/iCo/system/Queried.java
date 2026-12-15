@@ -662,6 +662,11 @@ public class Queried {
         setBalance(name, balance, "setBalance", true);
     }
 
+    /** Возвращает факт записи для интеграций, которым нельзя сообщать ложный успех. */
+    public static boolean setBalanceChecked(String name, double balance) {
+        return setBalance(name, balance, "setBalance", true);
+    }
+
     /** Изменение баланса без отдельной записи в журнал (журнал пишет вызывающий). */
     static boolean setBalanceQuietly(String name, double balance) {
         return setBalance(name, balance, "setBalance", false);
@@ -801,13 +806,16 @@ public class Queried {
                 return true;
             } catch (RuntimeException ex) {
                 // Откат обоих балансов: частичный перевод недопустим.
+                boolean restored = false;
                 try {
-                    setBalanceQuietly(from, fromBalance);
-                    setBalanceQuietly(to, toBalance);
+                    boolean fromRestored = setBalanceQuietly(from, fromBalance);
+                    boolean toRestored = setBalanceQuietly(to, toBalance);
+                    restored = fromRestored && toRestored;
                 } catch (RuntimeException rollback) {
                     Common.warn("[iCo] Не удалось полностью откатить перевод: " + rollback);
                 }
-                Common.warn("[iCo] Перевод отменён, балансы восстановлены: " + ex);
+                Common.warn("[iCo] Перевод отменён; "
+                        + (restored ? "балансы восстановлены: " : "проверьте балансы вручную: ") + ex);
                 return false;
             }
         }
@@ -830,8 +838,8 @@ public class Queried {
             }
 
             int credited = run.update(c, "UPDATE " + t
-                    + " SET balance = ? WHERE username = ?",
-                    toEnding, to.toLowerCase(Locale.US));
+                    + " SET balance = ? WHERE username = ? AND balance = ?",
+                    toEnding, to.toLowerCase(Locale.US), toBalance);
             if (credited != 1) {
                 c.rollback();
                 return false;
@@ -855,93 +863,50 @@ public class Queried {
         }
     }
 
-    static void doInterest(final String query, LinkedHashMap<String, HashMap<String, Object>> queries) {
-        final List<Object[]> parameters = new ArrayList<Object[]>();
+    static void doInterest(String query, LinkedHashMap<String, HashMap<String, Object>> queries) {
+        applyInterest(queries);
+    }
 
-        for(String name: queries.keySet()) {
-            if(isRemoved(name))
-                continue;
-            double balance = (Double) queries.get(name).get("balance");
-            double original = 0.0, gain = 0.0, loss = 0.0;
-            boolean applied = false;
-
-            if(Constants.Nodes.Logging.getBoolean()) {
-                original = getBalance(name);
-                gain = balance - original;
-                loss = original - balance;
-            }
-
-            // We are using a query for MySQL
-            if(!useInventoryDB() && !useMiniDB() && !useOrbDB()) {
-                parameters.add(new Object[] { balance, name.toLowerCase(Locale.US) });
-                applied = true;
-            } else if(useMiniDB()) {
-                if(!hasAccount(name))
-                    continue;
-
-                database.setArgument(name, "balance", balance);
-                database.update();
-                applied = true;
-            } else if(useInventoryDB()) {
-                if(inventory.dataExists(name)) {
-                    applied = inventory.setBalance(name, balance);
-                } else if(database.hasIndex(name)) {
-                    database.setArgument(name, "balance", balance);
-                    database.update();
-                    applied = true;
+    /** Применяет только не устаревшие начисления и возвращает успешно записанные счета. */
+    static List<String> applyInterest(LinkedHashMap<String, HashMap<String, Object>> queries) {
+        List<String> applied = new ArrayList<String>();
+        if(queries == null) return applied;
+        for(java.util.Map.Entry<String, HashMap<String, Object>> entry : queries.entrySet()) {
+            String name = entry.getKey();
+            HashMap<String, Object> data = entry.getValue();
+            if(name == null || data == null || !(data.get("balance") instanceof Number)
+                    || !(data.get("original") instanceof Number)) continue;
+            double original = ((Number) data.get("original")).doubleValue();
+            double balance = ((Number) data.get("balance")).doubleValue();
+            if(!Common.isFinite(original) || !Common.isFinite(balance) || balance < 0.0
+                    || !hasAccount(name) || isRemoved(name)) continue;
+            boolean changed = false;
+            if(isFlat()) {
+                // Физические носители не поддерживают межпроцессный CAS.
+                if(Double.compare(getBalance(name), original) == 0)
+                    changed = setBalanceQuietly(name, balance);
+            } else {
+                Connection c = null;
+                try {
+                    c = iConomy.Database.getConnection();
+                    changed = new QueryRunner().update(c, "UPDATE " + table()
+                            + " SET balance = ? WHERE username = ? AND balance = ?",
+                            balance, name.toLowerCase(Locale.US), original) == 1;
+                } catch (SQLException ex) {
+                    Common.warn("[iCo] Ошибка начисления процентов: " + ex);
+                } finally {
+                    if(c != null) try { DbUtils.close(c); }
+                    catch (SQLException ex) { Common.warn("[iCo] Ошибка закрытия соединения: " + ex); }
                 }
-            } else if(useOrbDB()) {
-                if(!hasAccount(name))
-                    continue;
-
-                Player gainer = iConomy.Server.getPlayer(name);
-
-                if(gainer != null)
-                    applied = setBalanceQuietly(name, balance);
             }
-
-            // Журнал должен отражать только реально применённое изменение:
-            // офлайн-OrbDB и переполненный инвентарь раньше получали запись
-            // о начислении, которого не было.
-            if(applied && Constants.Nodes.Logging.getBoolean()) {
-                if(gain < 0.0) gain = 0.0;
-                if(loss < 0.0) loss = 0.0;
-
-                Transactions.insert(
-                    new Transaction(
-                        "Interest", "System", name
-                    ).
-                    setFromBalance(original).
-                    setToBalance(balance).
-                    setGain(gain).
-                    setLoss(loss).
-                    setSet(balance)
-                );
+            if(changed) {
+                applied.add(name);
+                logBalanceChange("Interest", name, original, balance);
             }
         }
-
-        if(!useInventoryDB() && !useMiniDB() && !useOrbDB())
-            Thrun.init(new Runnable() {
-                public void run() {
-                    try {
-                        QueryRunner run = new QueryRunner();
-                        Connection c = iConomy.Database.getConnection();
-
-                        try{
-                            run.batch(c, query,
-                                    parameters.toArray(new Object[parameters.size()][]));
-                        } catch (SQLException ex) {
-                            Common.warn("[iCo] Error with batching: " + ex);
-                        } finally {
-                            DbUtils.close(c);
-                        }
-                    } catch (SQLException ex) {
-                        Common.warn("[iCo] Database Error: " + ex);
-                    }
-                }
-            });
+        return applied;
     }
-    
+
     public static void purgeDatabase() {
         if(isFlat()) {
             // getIndices() возвращает живую карту: удаление при обходе keySet()
