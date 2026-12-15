@@ -1799,6 +1799,101 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    public void inventoryMoneyOperationsRejectUnreadableSnapshots() throws Exception {
+        final File worldDir = Files.createTempDirectory("iconomy-inventory-read").toFile();
+        final File playersDir = new File(worldDir, "players");
+        assertTrue(playersDir.mkdir());
+        final org.bukkit.World world = (org.bukkit.World) java.lang.reflect.Proxy.newProxyInstance(
+            org.bukkit.World.class.getClassLoader(), new Class<?>[] { org.bukkit.World.class },
+            new java.lang.reflect.InvocationHandler() {
+                public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
+                    if(method.getName().equals("getWorldFolder")) return worldDir;
+                    if(method.getReturnType() == Boolean.TYPE) return Boolean.FALSE;
+                    if(method.getReturnType() == Integer.TYPE) return Integer.valueOf(0);
+                    if(method.getReturnType() == Long.TYPE) return Long.valueOf(0);
+                    if(method.getReturnType() == Float.TYPE) return Float.valueOf(0);
+                    if(method.getReturnType() == Double.TYPE) return Double.valueOf(0);
+                    return null;
+                }
+            });
+        org.bukkit.Server oldServer = iConomy.Server;
+        Database oldDatabase = iConomy.Database;
+        File oldDirectory = iConomy.directory;
+        Object oldLogging = Constants.Nodes.Logging.getValue();
+        Object oldBalance = Constants.Nodes.Balance.getValue();
+        Object oldMajor = Constants.Nodes.DatabaseMajorItem.getValue();
+        Object oldMinor = Constants.Nodes.DatabaseMinorItem.getValue();
+        try {
+            iConomy.Server = (org.bukkit.Server) java.lang.reflect.Proxy.newProxyInstance(
+                org.bukkit.Server.class.getClassLoader(), new Class<?>[] { org.bukkit.Server.class },
+                new java.lang.reflect.InvocationHandler() {
+                    public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
+                        if(method.getName().equals("getWorlds")) return Collections.singletonList(world);
+                        if(method.getReturnType() == Boolean.TYPE) return Boolean.FALSE;
+                        if(method.getReturnType() == Integer.TYPE) return Integer.valueOf(0);
+                        if(method.getReturnType() == Long.TYPE) return Long.valueOf(0);
+                        return null;
+                    }
+                });
+            iConomy.directory = worldDir;
+            Constants.Nodes.Logging.setValue(false);
+            Constants.Nodes.Balance.setValue(20.0);
+            Constants.Nodes.DatabaseMajorItem.setValue("GOLD_INGOT");
+            Constants.Nodes.DatabaseMinorItem.setValue("IRON_INGOT");
+            iConomy.Database = new Database("InventoryDB", "", "", "");
+            Queried.reset();
+            File alice = new File(playersDir, "alice.dat");
+            File bob = new File(playersDir, "bob.dat");
+            Map<String, Tag> values = new LinkedHashMap<String, Tag>();
+            values.put("Inventory", new ListTag<CompoundTag>("Inventory", CompoundTag.class, Collections.<CompoundTag>emptyList()));
+            NBTOutputStream output = new NBTOutputStream(Files.newOutputStream(alice.toPath()));
+            try { output.writeTag(new CompoundTag("", values)); } finally { output.close(); }
+            byte[] broken = new byte[] { 1, 2, 3, 4 };
+            Files.write(bob.toPath(), broken);
+            com.iCo.IO.InventoryDB inventory = iConomy.Database.getInventoryDatabase();
+            assertTrue(inventory.setBalance("alice", 10.0));
+            assertNull(inventory.getBalanceChecked("bob"));
+            assertEquals(20.0, inventory.getBalance("bob"), 0.0); // прежний публичный API
+            byte[] aliceBefore = Files.readAllBytes(alice.toPath());
+            assertFalse(Queried.transfer("alice", "bob", 1.0));
+            assertFalse(Queried.transfer("bob", "alice", 1.0));
+            assertFalse(new com.iCo.system.Holdings("bob").addChecked(1.0));
+            java.lang.reflect.Method vault = VaultBridge.class.getDeclaredMethod("depositOrWithdraw", String.class, Object[].class, Class.class);
+            vault.setAccessible(true);
+            net.milkbowl.vault.economy.EconomyResponse result = (net.milkbowl.vault.economy.EconomyResponse)
+                vault.invoke(null, "depositPlayer", new Object[] { "bob", 1.0 }, net.milkbowl.vault.economy.EconomyResponse.class);
+            assertEquals(net.milkbowl.vault.economy.EconomyResponse.ResponseType.FAILURE, result.type);
+            assertTrue(Arrays.equals(aliceBefore, Files.readAllBytes(alice.toPath())));
+            assertTrue(Arrays.equals(broken, Files.readAllBytes(bob.toPath())));
+            values.put("Inventory", new StringTag("Inventory", "bad"));
+            output = new NBTOutputStream(Files.newOutputStream(bob.toPath()));
+            try { output.writeTag(new CompoundTag("", values)); } finally { output.close(); }
+            assertNull(inventory.getBalanceChecked("bob"));
+            values.put("Inventory", new ListTag<CompoundTag>("Inventory", CompoundTag.class, Collections.<CompoundTag>emptyList()));
+            output = new NBTOutputStream(Files.newOutputStream(bob.toPath()));
+            try { output.writeTag(new CompoundTag("", values)); } finally { output.close(); }
+            assertEquals(0.0, inventory.getBalanceChecked("bob").doubleValue(), 0.0);
+            assertTrue(Queried.transfer("alice", "bob", 1.0));
+            assertEquals(9.0, inventory.getBalanceChecked("alice").doubleValue(), 0.0);
+            assertEquals(1.0, inventory.getBalanceChecked("bob").doubleValue(), 0.0);
+            Constants.Nodes.DatabaseMinorItem.setValue("GOLD_INGOT");
+            assertNull(inventory.getBalanceChecked("alice"));
+            assertFalse(new com.iCo.system.Holdings("alice").addChecked(1.0));
+        } finally {
+            if(iConomy.Database != null) iConomy.Database.close();
+            Queried.reset();
+            iConomy.Server = oldServer;
+            iConomy.Database = oldDatabase;
+            iConomy.directory = oldDirectory;
+            Constants.Nodes.Logging.setValue(oldLogging);
+            Constants.Nodes.Balance.setValue(oldBalance);
+            Constants.Nodes.DatabaseMajorItem.setValue(oldMajor);
+            Constants.Nodes.DatabaseMinorItem.setValue(oldMinor);
+            cleanup(worldDir);
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)

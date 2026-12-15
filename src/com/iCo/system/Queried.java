@@ -666,6 +666,21 @@ public class Queried {
         return balance;
     }
 
+    /** Проверенное чтение для физических операций; null при ошибке носителя. */
+    public static Double readFlatBalanceChecked(String name) {
+        try {
+            if(iConomy.Database != null && useInventoryDB()
+                    && (inventory.dataExists(name)
+                        || (iConomy.Server != null && iConomy.Server.getPlayer(name) != null)))
+                return inventory.getBalanceChecked(name);
+            double balance = getBalance(name);
+            return Common.isFinite(balance) ? Double.valueOf(balance) : null;
+        } catch(RuntimeException ex) {
+            Common.warn("[iCo] Не удалось проверить баланс " + name + ": " + ex);
+            return null;
+        }
+    }
+
     static void setBalance(String name, double balance) {
         setBalance(name, balance, "setBalance", true);
     }
@@ -844,7 +859,9 @@ public class Queried {
     private static boolean restoreFlatBalance(String name, double original, double attempted) {
         try {
             if(!hasAccount(name)) return false;
-            double current = getBalance(name);
+            Double checked = readFlatBalanceChecked(name);
+            if(checked == null) return false;
+            double current = checked.doubleValue();
             if(Double.compare(current, original) == 0) return true;
             if(Double.compare(current, attempted) != 0) return false;
             return setBalanceQuietly(name, original);
@@ -876,8 +893,11 @@ public class Queried {
         } else {
             if (!hasAccount(from) || !hasAccount(to))
                 return false;
-            fromBalance = getBalance(from);
-            toBalance = getBalance(to);
+            Double source = readFlatBalanceChecked(from);
+            Double destination = readFlatBalanceChecked(to);
+            if(source == null || destination == null) return false;
+            fromBalance = source.doubleValue();
+            toBalance = destination.doubleValue();
         }
         if (fromBalance < amount)
             return false;
@@ -924,9 +944,12 @@ public class Queried {
             boolean toAttempted = false;
             try {
                 // Обработчики событий могли изменить баланс до первой записи.
+                Double currentFrom = readFlatBalanceChecked(from);
+                Double currentTo = readFlatBalanceChecked(to);
                 if(!hasAccount(from) || !hasAccount(to)
-                        || Double.compare(getBalance(from), fromBalance) != 0
-                        || Double.compare(getBalance(to), toBalance) != 0) {
+                        || currentFrom == null || currentTo == null
+                        || Double.compare(currentFrom.doubleValue(), fromBalance) != 0
+                        || Double.compare(currentTo.doubleValue(), toBalance) != 0) {
                     Common.warn("[iCo] Перевод отменён: баланс изменился после чтения.");
                     return false;
                 }

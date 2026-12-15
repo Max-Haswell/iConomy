@@ -120,7 +120,8 @@ public class Holdings {
     private Queried.SqlBalanceSnapshot operationSnapshot() {
         if(iConomy.Database != null && iConomy.Database.isSQL())
             return Queried.readSqlBalanceSnapshot(name);
-        return new Queried.SqlBalanceSnapshot(false, getBalance());
+        Double balance = Queried.readFlatBalanceChecked(name);
+        return balance == null ? null : new Queried.SqlBalanceSnapshot(false, balance.doubleValue());
     }
 
     private boolean math(double amount, double balance, double ending, boolean existed) {

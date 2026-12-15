@@ -196,6 +196,35 @@ public class InventoryDB {
         return root == null ? Constants.Nodes.Balance.getDouble() : nbtBalance(root);
     }
 
+    /** Достоверный баланс для операций: null означает ошибку, не стартовый баланс. */
+    public Double getBalanceChecked(String name) {
+        try {
+            Material major = currencyMaterial(Constants.Nodes.DatabaseMajorItem, "GOLD_INGOT");
+            Material minor = currencyMaterial(Constants.Nodes.DatabaseMinorItem, "IRON_INGOT");
+            if(major == null || minor == null || major == minor) {
+                Common.warn("[iCo/InvDB] материалы валюты недоступны или совпадают");
+                return null;
+            }
+            Player player = iConomy.Server == null ? null : iConomy.Server.getPlayer(name);
+            if(player != null && player.isOnline()) {
+                ItemStack[] contents = player.getInventory().getContents();
+                if(contents == null) return null;
+                return Double.valueOf(getBalance(contents));
+            }
+            File file = playerFile(name);
+            if(file == null || !file.isFile()) return null;
+            CompoundTag root = readRoot(file, name);
+            if(root == null || !validInventoryTag(root.getValue().get("Inventory"))) {
+                Common.warn("[iCo/InvDB] не удалось прочитать корректный Inventory у " + name);
+                return null;
+            }
+            return Double.valueOf(nbtBalance(root));
+        } catch(RuntimeException ex) {
+            Common.warn("[iCo/InvDB] не удалось прочитать баланс " + name + ": " + ex);
+            return null;
+        }
+    }
+
     // ---------------------------------------------------------------------
     // Работа с NBT файла игрока
     // ---------------------------------------------------------------------

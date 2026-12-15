@@ -245,8 +245,10 @@ public final class VaultBridge {
             if(!exists && (!accounts.create(account) || !accounts.exists(account)))
                 return response(responseClass, 0.0, 0.0, 1,
                         "iConomy: не удалось создать счёт");
-            Account holder = accounts.get(account);
-            balance = holder.getHoldings().getBalance().doubleValue();
+            Double checked = Queried.readFlatBalanceChecked(account);
+            if(checked == null)
+                return response(responseClass, 0.0, 0.0, 1, "iConomy: не удалось прочитать баланс");
+            balance = checked.doubleValue();
         }
         if(name.equals("withdrawPlayer") && balance < amount)
             return response(responseClass, 0.0, balance, 1, "iConomy: недостаточно средств");
