@@ -331,6 +331,8 @@ expect_local "единая проверка конечных сумм" "src/com/
 expect_local 'SQL CAS: условие исходного баланса' src/com/iCo/system/Queried.java 'SET balance=? WHERE username=? AND balance=?'
 expect_local 'Holdings: единое чтение SQL-снимка' src/com/iCo/system/Holdings.java 'Queried.readSqlBalanceSnapshot(name)'
 expect_local 'Holdings: проверка SQL-снимка' src/com/iCo/system/Holdings.java 'Queried.applySqlSnapshot(name, balance, result, existed)'
+expect_local 'Vault: SQL-снимок' src/com/iCo/util/VaultBridge.java 'Queried.readSqlBalanceSnapshot(account)'
+expect_local 'Перевод: SQL-снимок получателя' src/com/iCo/system/Queried.java 'readSqlBalanceSnapshot(to)'
 expect_local 'Vault: SQL CAS' src/com/iCo/util/VaultBridge.java 'Queried.compareAndSetSqlBalance(account, balance, updated)'
 expect_local "setBalance отклоняет NaN/Infinity" "src/com/iCo/system/Queried.java" "!Common.isFinite(balance)"
 expect_local "LIMIT /money top ограничен" "src/com/iCo/system/Queried.java" "Common.boundedTop(amount)"

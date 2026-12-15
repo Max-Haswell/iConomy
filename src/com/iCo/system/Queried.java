@@ -668,16 +668,16 @@ public class Queried {
     }
 
     /** Единый снимок для SQL-арифметики; null означает ошибку чтения, а не отсутствие счёта. */
-    static final class SqlBalanceSnapshot {
-        final boolean existed;
-        final double balance;
+    public static final class SqlBalanceSnapshot {
+        public final boolean existed;
+        public final double balance;
         SqlBalanceSnapshot(boolean existed, double balance) {
             this.existed = existed;
             this.balance = balance;
         }
     }
 
-    static SqlBalanceSnapshot readSqlBalanceSnapshot(String name) {
+    public static SqlBalanceSnapshot readSqlBalanceSnapshot(String name) {
         if(name == null || name.trim().isEmpty() || iConomy.Database == null
                 || !iConomy.Database.isSQL()) return null;
         Connection c = null;
@@ -840,14 +840,24 @@ public class Queried {
             return false;
         if (Double.isInfinite(amount) || Double.isNaN(amount) || amount <= 0.0)
             return false;
-        if (!hasAccount(from) || !hasAccount(to))
-            return false;
-
-        double fromBalance = getBalance(from);
+        double fromBalance;
+        double toBalance;
+        if(iConomy.Database != null && iConomy.Database.isSQL()) {
+            SqlBalanceSnapshot source = readSqlBalanceSnapshot(from);
+            SqlBalanceSnapshot destination = readSqlBalanceSnapshot(to);
+            if(source == null || destination == null || !source.existed || !destination.existed)
+                return false;
+            fromBalance = source.balance;
+            toBalance = destination.balance;
+        } else {
+            if (!hasAccount(from) || !hasAccount(to))
+                return false;
+            fromBalance = getBalance(from);
+            toBalance = getBalance(to);
+        }
         if (fromBalance < amount)
             return false;
 
-        double toBalance = getBalance(to);
         double projected = toBalance + amount;
         if (Double.isInfinite(projected) || Double.isNaN(projected))
             return false;

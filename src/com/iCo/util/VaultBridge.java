@@ -222,15 +222,32 @@ public final class VaultBridge {
                     "iConomy: некорректное имя счёта или сумма");
 
         Accounts accounts = iConomy.getAccounts();
-        boolean exists = accounts.exists(account);
-        if(name.equals("withdrawPlayer") && !exists)
-            return response(responseClass, 0.0, 0.0, 1, "iConomy: счёт не существует");
-        if(!exists && (!accounts.create(account) || !accounts.exists(account)))
-            return response(responseClass, 0.0, 0.0, 1,
-                    "iConomy: не удалось создать счёт");
-
-        Account holder = accounts.get(account);
-        double balance = holder.getHoldings().getBalance().doubleValue();
+        boolean sql = iConomy.Database != null && iConomy.Database.isSQL();
+        double balance;
+        if(sql) {
+            Queried.SqlBalanceSnapshot snapshot = Queried.readSqlBalanceSnapshot(account);
+            if(snapshot == null)
+                return response(responseClass, 0.0, 0.0, 1, "iConomy: не удалось прочитать баланс");
+            if(!snapshot.existed) {
+                if(name.equals("withdrawPlayer"))
+                    return response(responseClass, 0.0, 0.0, 1, "iConomy: счёт не существует");
+                if(!accounts.create(account))
+                    return response(responseClass, 0.0, 0.0, 1, "iConomy: не удалось создать счёт");
+                snapshot = Queried.readSqlBalanceSnapshot(account);
+                if(snapshot == null || !snapshot.existed)
+                    return response(responseClass, 0.0, 0.0, 1, "iConomy: не удалось прочитать созданный счёт");
+            }
+            balance = snapshot.balance;
+        } else {
+            boolean exists = accounts.exists(account);
+            if(name.equals("withdrawPlayer") && !exists)
+                return response(responseClass, 0.0, 0.0, 1, "iConomy: счёт не существует");
+            if(!exists && (!accounts.create(account) || !accounts.exists(account)))
+                return response(responseClass, 0.0, 0.0, 1,
+                        "iConomy: не удалось создать счёт");
+            Account holder = accounts.get(account);
+            balance = holder.getHoldings().getBalance().doubleValue();
+        }
         if(name.equals("withdrawPlayer") && balance < amount)
             return response(responseClass, 0.0, balance, 1, "iConomy: недостаточно средств");
 
@@ -238,7 +255,7 @@ public final class VaultBridge {
         if(!Common.isFinite(updated))
             return response(responseClass, 0.0, balance, 1, "iConomy: переполнение баланса");
 
-        boolean saved = iConomy.Database != null && iConomy.Database.isSQL()
+        boolean saved = sql
                 ? Queried.compareAndSetSqlBalance(account, balance, updated)
                 : Queried.setBalanceChecked(account, updated);
         if(!saved)

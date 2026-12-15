@@ -1611,6 +1611,73 @@ public class PortingSelfTest {
         }
     }
 
+    @Test
+    public void vaultAndTransfersRejectInvalidSqlSnapshots() throws Exception {
+        Database oldDatabase = iConomy.Database;
+        Object oldTable = Constants.Nodes.DatabaseTable.getValue();
+        Object oldLogging = Constants.Nodes.Logging.getValue();
+        Object oldBalance = Constants.Nodes.Balance.getValue();
+        Database db = null;
+        try {
+            Constants.Nodes.DatabaseTable.setValue("iConomy");
+            Constants.Nodes.Logging.setValue(false);
+            Constants.Nodes.Balance.setValue(20.0);
+            db = new Database("H2DB", "h2:mem:vaulttransfer_" + UUID.randomUUID().toString().replace("-", "") + ";DB_CLOSE_DELAY=-1", "sa", "sa");
+            iConomy.Database = db;
+            Queried.reset();
+            java.sql.Connection c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    st.execute("CREATE TABLE iConomy (username VARCHAR(32), balance DOUBLE, status INT, uuid VARCHAR(36))");
+                    st.execute("INSERT INTO iConomy VALUES ('alice', 30, 0, NULL), ('bob', 10, 0, NULL), ('duplicate', 20, 0, NULL), ('duplicate', 20, 0, NULL), ('bad', NULL, 0, NULL)");
+                    st.execute("CREATE TABLE broken (username VARCHAR(32), wrong_balance DOUBLE)");
+                    st.execute("INSERT INTO broken VALUES ('alice', 20)");
+                } finally { st.close(); }
+            } finally { c.close(); }
+            java.lang.reflect.Method vault = VaultBridge.class.getDeclaredMethod("depositOrWithdraw", String.class, Object[].class, Class.class);
+            vault.setAccessible(true);
+            Class<?> response = net.milkbowl.vault.economy.EconomyResponse.class;
+            net.milkbowl.vault.economy.EconomyResponse result;
+            result = (net.milkbowl.vault.economy.EconomyResponse) vault.invoke(null, "depositPlayer", new Object[] { "duplicate", 2.0 }, response);
+            assertEquals(net.milkbowl.vault.economy.EconomyResponse.ResponseType.FAILURE, result.type);
+            result = (net.milkbowl.vault.economy.EconomyResponse) vault.invoke(null, "withdrawPlayer", new Object[] { "bad", 2.0 }, response);
+            assertEquals(net.milkbowl.vault.economy.EconomyResponse.ResponseType.FAILURE, result.type);
+            assertFalse(Queried.transfer("alice", "duplicate", 2.0));
+            assertFalse(Queried.transfer("bad", "bob", 2.0));
+            assertFalse(Queried.transfer("missing", "bob", 2.0));
+            result = (net.milkbowl.vault.economy.EconomyResponse) vault.invoke(null, "withdrawPlayer", new Object[] { "alice", 5.0 }, response);
+            assertEquals(net.milkbowl.vault.economy.EconomyResponse.ResponseType.SUCCESS, result.type);
+            assertEquals(25.0, result.balance, 0.0);
+            assertTrue(Queried.transfer("alice", "bob", 3.0));
+            assertEquals(22.0, new com.iCo.system.Holdings("alice").getBalance(), 0.0);
+            assertEquals(13.0, new com.iCo.system.Holdings("bob").getBalance(), 0.0);
+            result = (net.milkbowl.vault.economy.EconomyResponse) vault.invoke(null, "depositPlayer", new Object[] { "newuser", 2.0 }, response);
+            assertEquals(net.milkbowl.vault.economy.EconomyResponse.ResponseType.SUCCESS, result.type);
+            assertEquals(22.0, result.balance, 0.0);
+            Constants.Nodes.DatabaseTable.setValue("broken");
+            result = (net.milkbowl.vault.economy.EconomyResponse) vault.invoke(null, "depositPlayer", new Object[] { "alice", 2.0 }, response);
+            assertEquals(net.milkbowl.vault.economy.EconomyResponse.ResponseType.FAILURE, result.type);
+            assertFalse(Queried.transfer("alice", "bob", 2.0));
+            c = db.getConnection();
+            try {
+                java.sql.Statement st = c.createStatement();
+                try {
+                    java.sql.ResultSet rows = st.executeQuery("SELECT COUNT(*) FROM iConomy WHERE username='duplicate' AND balance=20");
+                    try { assertTrue(rows.next()); assertEquals(2, rows.getInt(1)); }
+                    finally { rows.close(); }
+                } finally { st.close(); }
+            } finally { c.close(); }
+        } finally {
+            if(db != null) db.close();
+            iConomy.Database = oldDatabase;
+            Constants.Nodes.DatabaseTable.setValue(oldTable);
+            Constants.Nodes.Logging.setValue(oldLogging);
+            Constants.Nodes.Balance.setValue(oldBalance);
+            Queried.reset();
+        }
+    }
+
     private static String resourceText(String name) throws Exception {
         InputStream input = PortingSelfTest.class.getResourceAsStream("/resources/" + name);
         if (input == null)
