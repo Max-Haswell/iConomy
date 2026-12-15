@@ -1870,6 +1870,35 @@ public class PortingSelfTest {
             output = new NBTOutputStream(Files.newOutputStream(bob.toPath()));
             try { output.writeTag(new CompoundTag("", values)); } finally { output.close(); }
             assertNull(inventory.getBalanceChecked("bob"));
+            // Валютный стак без Count и два предмета в одном основном слоте
+            // нельзя считать нулём или перезаписывать при сохранении.
+            Map<String, Tag> currency = new LinkedHashMap<String, Tag>();
+            currency.put("id", new com.iCo.util.nbt.ShortTag("id", (short) 266));
+            currency.put("Slot", new ByteTag("Slot", (byte) 0));
+            CompoundTag missingCount = new CompoundTag("", currency);
+            currency.put("Count", new ByteTag("Count", (byte) 1));
+            CompoundTag goodItem = new CompoundTag("", currency);
+            currency.put("Count", new ByteTag("Count", (byte) 0));
+            CompoundTag zeroCount = new CompoundTag("", currency);
+            currency.put("Count", new ByteTag("Count", (byte) 65));
+            CompoundTag oversized = new CompoundTag("", currency);
+            Map<String, Tag> unknownSlot = new LinkedHashMap<String, Tag>();
+            unknownSlot.put("id", new StringTag("id", "mod:unknown"));
+            CompoundTag noSlot = new CompoundTag("", unknownSlot);
+            List<List<CompoundTag>> invalidInventories = Arrays.asList(
+                Arrays.asList(missingCount), Arrays.asList(zeroCount), Arrays.asList(oversized),
+                Arrays.asList(noSlot), Arrays.asList(goodItem, goodItem));
+            for(List<CompoundTag> invalid : invalidInventories) {
+                values.put("Inventory", new ListTag<CompoundTag>("Inventory", CompoundTag.class, invalid));
+                output = new NBTOutputStream(Files.newOutputStream(bob.toPath()));
+                try { output.writeTag(new CompoundTag("", values)); } finally { output.close(); }
+                byte[] original = Files.readAllBytes(bob.toPath());
+                assertNull(inventory.getBalanceChecked("bob"));
+                assertFalse(inventory.setBalance("bob", 3.0));
+                assertFalse(Queried.transfer("alice", "bob", 1.0));
+                assertTrue(Arrays.equals(original, Files.readAllBytes(bob.toPath())));
+                assertTrue(Arrays.equals(aliceBefore, Files.readAllBytes(alice.toPath())));
+            }
             values.put("Inventory", new ListTag<CompoundTag>("Inventory", CompoundTag.class, Collections.<CompoundTag>emptyList()));
             output = new NBTOutputStream(Files.newOutputStream(bob.toPath()));
             try { output.writeTag(new CompoundTag("", values)); } finally { output.close(); }
@@ -1880,6 +1909,12 @@ public class PortingSelfTest {
             Constants.Nodes.DatabaseMinorItem.setValue("GOLD_INGOT");
             assertNull(inventory.getBalanceChecked("alice"));
             assertFalse(new com.iCo.system.Holdings("alice").addChecked(1.0));
+            Constants.Nodes.DatabaseMinorItem.setValue("IRON_INGOT");
+            Constants.Nodes.DatabaseMajorItem.setValue("NOT_A_REAL_CURRENCY_ITEM");
+            byte[] beforeBadConfig = Files.readAllBytes(alice.toPath());
+            assertNull(inventory.getBalanceChecked("alice"));
+            assertFalse(inventory.setBalance("alice", 1.0));
+            assertTrue(Arrays.equals(beforeBadConfig, Files.readAllBytes(alice.toPath())));
         } finally {
             if(iConomy.Database != null) iConomy.Database.close();
             Queried.reset();

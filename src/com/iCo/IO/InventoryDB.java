@@ -214,7 +214,7 @@ public class InventoryDB {
             File file = playerFile(name);
             if(file == null || !file.isFile()) return null;
             CompoundTag root = readRoot(file, name);
-            if(root == null || !validInventoryTag(root.getValue().get("Inventory"))) {
+            if(root == null || !validInventoryContents(root.getValue().get("Inventory"), major, minor)) {
                 Common.warn("[iCo/InvDB] не удалось прочитать корректный Inventory у " + name);
                 return null;
             }
@@ -280,7 +280,11 @@ public class InventoryDB {
                     return legacy;
             } catch (NumberFormatException ignored) { }
         }
-        return Material.matchMaterial(fallback);
+        // Неверная настройка не должна незаметно выбирать другой предмет:
+        // иначе плагин может удалить золото вместо настроенной валюты.
+        if(value == null || String.valueOf(value).trim().isEmpty())
+            return Material.matchMaterial(fallback);
+        return null;
     }
 
     private static Material legacyMaterial(int id) {
@@ -350,6 +354,31 @@ public class InventoryDB {
         return true;
     }
 
+    /** Проверяем слоты и валютные стаки до чтения или замены предметов. */
+    private boolean validInventoryContents(Tag tag, Material major, Material minor) {
+        if(!validInventoryTag(tag) || major == null || minor == null || major == minor)
+            return false;
+        boolean[] occupied = new boolean[MAIN_INVENTORY_SLOTS];
+        for(Object entry : ((ListTag<?>) tag).getValue()) {
+            CompoundTag item = (CompoundTag) entry;
+            Tag slotTag = item.getValue().get("Slot");
+            if(!(slotTag instanceof ByteTag) && !(slotTag instanceof IntTag)) return false;
+            int slot = itemSlot(item);
+            if(slot < 0 || slot > 255) return false;
+            if(slot >= MAIN_INVENTORY_SLOTS) continue; // броня и модовые слоты не меняются
+            if(occupied[slot]) return false;
+            occupied[slot] = true;
+            Material material = itemMaterial(item);
+            if(material == major || material == minor) {
+                Tag count = item.getValue().get("Count");
+                if(!(count instanceof ByteTag) && !(count instanceof IntTag)) return false;
+                int size = itemCount(item);
+                if(size <= 0 || size > maxStack(material)) return false;
+            }
+        }
+        return true;
+    }
+
     /** InventoryDB хранит только целые сотые; дробные остатки не теряем. */
     private static long currencyUnits(double balance) {
         if(!Common.isFinite(balance) || balance < 0.0 || balance > 1000000000.0)
@@ -375,7 +404,7 @@ public class InventoryDB {
         }
 
         Tag inventoryTag = root.getValue().get("Inventory");
-        if(!validInventoryTag(inventoryTag)) {
+        if(!validInventoryContents(inventoryTag, major, minor)) {
             Common.warn("[iCo/InvDB] некорректный Inventory у " + name + "; файл не изменён");
             return false;
         }
