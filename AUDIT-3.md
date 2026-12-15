@@ -470,7 +470,7 @@ PostgreSQL, имя таблицы журнала, сброс конфигура�
 | `git diff --check` | OK |
 | `bash .github/scripts/next-version.sh` | `7.16` |
 | CI JDK 8 + JDK 17, JUnit, NBT self-test, JAR | зелёный |
-| `gh release view v7.16` | заголовок `iConomy 7.16`, один `iConomy-v7.16.jar`, заметки без категорий |
+| `gh release view v7.16` | заголовок `iConomy - v7.16` (единый формат после `v7.22`), один `iConomy-v7.16.jar`, заметки без категорий |
 
 ---
 

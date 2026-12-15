@@ -145,3 +145,15 @@ mysql -u root -p iCo < import.sql
 - Для кириллицы используйте UTF-8 (`-Dfile.encoding=UTF-8`). Подробности и
   диагностика — в [CONFIG-LOCALIZATION.md](CONFIG-LOCALIZATION.md), полный
   разбор — в [AUDIT-8.md](../AUDIT-8.md).
+
+
+## Что изменилось в v7.22
+
+- Изменился только заголовок GitHub-релиза: теперь это `iConomy - v7.22`
+  вместо `iConomy 7.22`. Все ранее опубликованные релизы `v7.1`–`v7.21`
+  переименованы в тот же формат.
+- Теги, release notes, JAR-ассеты, версия `plugin.yml`, схема базы,
+  `Config.yml`, `Template.yml` и поведение плагина не изменились.
+- Миграция с `v7.21` на `v7.22` сводится к замене JAR, как обычно.
+  Подробности: [AUDIT-9.md](../AUDIT-9.md) и раздел
+  «Формат заголовка релиза» в [RELEASING.md](../RELEASING.md).

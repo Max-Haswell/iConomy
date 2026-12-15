@@ -213,7 +213,8 @@ expect_local "предыдущий тег ищется по v7.*" ".github/workf
 expect_local "счётчик версий читает теги v7.N" ".github/scripts/next-version.sh" 'PREFIX="v"'
 forbid_local "старый префикс тегов удалён из workflow" ".github/workflows/release.yml" 'TAG="iConomy-v${V}"'
 forbid_local "старый префикс тегов удалён из счётчика" ".github/scripts/next-version.sh" 'PREFIX="iConomy-v"'
-expect_local "заголовок релиза в стиле Haswell" ".github/workflows/release.yml" '--title "iConomy ${V}"'
+expect_local "единый формат заголовка iConomy - v7.N" ".github/workflows/release.yml" '--title "iConomy - v${V}"'
+forbid_local "старый заголовок без дефиса/v удалён" ".github/workflows/release.yml" '--title "iConomy ${V}"'
 forbid_local "в release notes нет блока «Состав релиза»" ".github/scripts/release-notes.py" "Состав релиза"
 forbid_local "в release notes нет ссылок на документацию внизу" ".github/scripts/release-notes.py" "Правило версионирования:"
 # Заголовки 1/2 уровня и жирные заголовки разделов запрещены: первые дают
@@ -691,6 +692,52 @@ then
 else
     fail "EN/RU конфиги: значения или переводы расходятся"
 fi
+
+log "-- Заголовки релизов (v7.22) --"
+expect_local 'CI: пост-проверка заголовка' .github/workflows/release.yml 'Verify release title'
+expect_local 'CI: ожидаемый заголовок' .github/workflows/release.yml 'EXPECTED="iConomy - ${TAG}"'
+expect_local 'RELEASING: формат заголовка' RELEASING.md 'iConomy - v7.N'
+forbid_local 'RELEASING: старое правило удалено' RELEASING.md '`iConomy 7.N` (без префикса `v`)'
+expect_local 'RELEASING: раздел формата' RELEASING.md '## Формат заголовка релиза'
+expect_local 'RELEASING: версия v7.22' RELEASING.md '| `v7.22` |'
+expect_local 'Генератор: заголовок задаётся workflow' .github/scripts/release-notes.py 'iConomy - v7.N'
+expect_local 'AUDIT-9: отчёт v7.22' AUDIT-9.md 'v7.22'
+expect_local 'AUDIT-3: актуальный заголовок v7.16' AUDIT-3.md 'iConomy - v7.16'
+expect_local 'ANALYSIS: раздел v7.22' ANALYSIS.md '## 20.'
+expect_local 'COMPATIBILITY: раздел v7.22' COMPATIBILITY.md '## 14.'
+expect_local 'MIGRATION: раздел v7.22' docs/MIGRATION.md 'Что изменилось в v7.22'
+
+release_titles_tmp="$(mktemp)"
+if gh api --paginate "repos/Max-Haswell/iConomy/releases?per_page=100" \
+        --jq '.[] | select(.tag_name | startswith("v7.")) | [.tag_name,.name] | @tsv' \
+        > "${release_titles_tmp}" 2>/dev/null; then
+    if python3 - "${release_titles_tmp}" <<'PYTITLES'
+import sys
+
+path = sys.argv[1]
+rows = 0
+with open(path, encoding='utf-8') as handle:
+    for line in handle:
+        parts = line.rstrip('\n').split('\t')
+        if len(parts) != 2:
+            continue
+        tag, name = parts
+        expected = 'iConomy - ' + tag
+        if name != expected:
+            print('wrong release title: %s = %r, expected %r' % (tag, name, expected), file=sys.stderr)
+            sys.exit(1)
+        rows += 1
+sys.exit(0 if rows else 1)
+PYTITLES
+    then
+        ok "все опубликованные v7.* имеют заголовок iConomy - v7.N"
+    else
+        fail "найден заголовок релиза без дефиса/префикса v"
+    fi
+else
+    skip "список релизов GitHub недоступен"
+fi
+rm -f "${release_titles_tmp}"
 
 if python3 .github/scripts/release-notes.py --self-test >/dev/null; then
     ok "release-notes.py: экранирование ячеек таблицы"
