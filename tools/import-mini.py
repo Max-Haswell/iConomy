@@ -26,7 +26,7 @@ import math
 import re
 import sys
 
-TABLE_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+TABLE_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 
 
 def parse_line(line):
@@ -47,8 +47,11 @@ def parse_line(line):
 
 
 def escape(value):
-    # Обратный слеш в MySQL без NO_BACKSLASH_ESCAPES тоже служит экранированием.
-    return str(value).replace("\\", "\\\\").replace("'", "''")
+    # Обратный слеш трактуется по-разному разными SQL-серверами. Не выдаём
+    # переносимый на вид SQL, который на некоторых из них меняет имя счёта.
+    if "\\" in str(value) or "\x00" in str(value):
+        raise ValueError('Имя счёта содержит неподдерживаемый символ')
+    return str(value).replace("'", "''")
 
 
 def number(value, default='0'):
@@ -62,6 +65,17 @@ def number(value, default='0'):
         return repr(parsed)
     except (TypeError, ValueError):
         return default
+
+
+def balance_literal(value):
+    """Повреждённый баланс нельзя незаметно заменить нулём при миграции."""
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as ex:
+        raise ValueError('Некорректный баланс: %r' % value) from ex
+    if not math.isfinite(parsed):
+        raise ValueError('Неконечный баланс: %r' % value)
+    return repr(parsed)
 
 
 def integer(value, default='0'):
@@ -79,9 +93,10 @@ def integer(value, default='0'):
 
 
 def generate(lines, table, with_uuid=True):
-    if not TABLE_RE.match(table):
+    if not TABLE_RE.fullmatch(table):
         raise ValueError('Недопустимое имя таблицы: %r' % table)
     columns = 'username, balance, status' + (', uuid' if with_uuid else '')
+    seen = set()
     for line in lines:
         parsed = parse_line(line)
         if parsed is None:
@@ -91,10 +106,18 @@ def generate(lines, table, with_uuid=True):
         # воскрешал бы его в SQL-базе.
         if integer(removed, '0') == '1':
             continue
+        # Queried SQL сохраняет и ищет имена в нижнем регистре (Locale.US).
+        # Иначе импортированные Bob/O'Brien не будут найдены по запросам плагина.
+        name = name.lower()
+        if not name or len(name) > 32:
+            raise ValueError('Имя счёта пустое или длиннее SQL-поля username: %r' % name)
+        if name in seen:
+            raise ValueError('Повторяющееся имя счёта после нормализации: %r' % name)
+        seen.add(name)
         uuid_value = 'NULL' if with_uuid else None
         tail = ', ' + uuid_value if with_uuid else ''
         yield ("INSERT INTO %s (%s) VALUES ('%s', %s, %s%s);"
-               % (table, columns, escape(name), number(balance), integer(status, '0'), tail))
+               % (table, columns, escape(name), balance_literal(balance), integer(status, '0'), tail))
 
 
 def self_test():
@@ -104,9 +127,9 @@ def self_test():
     assert parse_line('') is None
     assert parse_line('balance:30.0') is None
     out = list(generate(['Bob balance:30.0 status:0'], 'iConomy'))
-    assert out == ["INSERT INTO iConomy (username, balance, status, uuid) VALUES ('Bob', 30.0, 0, NULL);"]
+    assert out == ["INSERT INTO iConomy (username, balance, status, uuid) VALUES ('bob', 30.0, 0, NULL);"]
     out = list(generate(["O'Brien balance:1"], 'iCo', with_uuid=False))
-    assert out == ["INSERT INTO iCo (username, balance, status) VALUES ('O''Brien', 1.0, 0);"]
+    assert out == ["INSERT INTO iCo (username, balance, status) VALUES ('o''brien', 1.0, 0);"]
     assert list(generate(['Ghost balance:30 removed:1'], 'iCo')) == []
     assert number('NaN') == '0'
     assert number('Infinity') == '0'
@@ -114,13 +137,50 @@ def self_test():
     assert number(' 1 ') == '1.0'
     assert integer('1.9') == '1'
     assert integer('9007199254740993') == '9007199254740993'
-    assert escape('a\\b') == 'a\\\\b'
+    try:
+        escape('a\\b')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Обратный слеш не должен импортироваться неоднозначно')
+    import sqlite3
+    db = sqlite3.connect(':memory:')
+    db.execute('CREATE TABLE iCo (username VARCHAR(32) UNIQUE, balance REAL, status INTEGER)')
+    for sql in generate(["Bob balance:30", "O'Brien balance:1"], 'iCo', False):
+        db.execute(sql)
+    assert db.execute('SELECT balance FROM iCo WHERE username=?', ('bob',)).fetchone() == (30.0,)
+    assert db.execute('SELECT balance FROM iCo WHERE username=?', ("o'brien",)).fetchone() == (1.0,)
+    for rows, table in [(['Bob balance:1', 'bob balance:2'], 'iCo'),
+                        (['Bob balance:1'], 'iCo\n'),
+                        (['x' * 33 + ' balance:1'], 'iCo'),
+                        (['bob balance:NaN'], 'iCo'),
+                        (['bob balance:broken'], 'iCo')]:
+        try:
+            list(generate(rows, table))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Ожидался отказ при некорректном импорте')
     try:
         list(generate(['Bob balance:1'], 'iCo; DROP TABLE x'))
     except ValueError:
         pass
     else:
         raise AssertionError('Имя таблицы не прошло валидацию')
+    # Проверяем именно CLI: при ошибке во второй строке stdout должен быть пустым.
+    import os
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        source = os.path.join(directory, 'accounts.mini')
+        for content in (b'A balance:1\nb balance:NaN\n',
+                        b'A balance:1\nb balance:2\xff\n',
+                        b'A balance:1\na balance:2\n'):
+            with open(source, 'wb') as handle:
+                handle.write(content)
+            result = subprocess.run([sys.executable, __file__, source],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            assert result.returncode != 0 and result.stdout == b''
     print('import-mini.py: self-test OK')
 
 
@@ -139,9 +199,14 @@ def main():
     if not args.file:
         parser.error('нужен путь к accounts.mini либо --self-test')
 
-    with open(args.file, encoding='utf-8', errors='replace') as handle:
-        for statement in generate(handle, args.table, not args.without_uuid):
-            print(statement)
+    try:
+        # Не выводим частичный SQL, если ошибка находится в конце файла.
+        with open(args.file, encoding='utf-8', errors='strict') as handle:
+            statements = list(generate(handle, args.table, not args.without_uuid))
+    except (OSError, UnicodeError, ValueError) as ex:
+        parser.error(str(ex))
+    for statement in statements:
+        print(statement)
     return 0
 
 
