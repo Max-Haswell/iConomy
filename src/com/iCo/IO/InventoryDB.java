@@ -230,10 +230,9 @@ public class InventoryDB {
     // ---------------------------------------------------------------------
 
     private CompoundTag readRoot(File file, String name) {
-        NBTInputStream in = null;
-
-        try {
-            in = new NBTInputStream(new FileInputStream(file));
+        // Если конструктор GZIP упал на битом заголовке, raw всё равно закрывается.
+        try (FileInputStream raw = new FileInputStream(file);
+             NBTInputStream in = new NBTInputStream(raw)) {
             Tag root = in.readTag();
 
             if (!(root instanceof CompoundTag)) {
@@ -247,9 +246,6 @@ public class InventoryDB {
             // Forge/модов, а не ошибка баланса.
             Common.warn("[iCo/InvDB] не удалось прочитать данные игрока " + name + ": " + ex);
             return null;
-        } finally {
-            if (in != null)
-                try { in.close(); } catch (IOException ignored) { }
         }
     }
 

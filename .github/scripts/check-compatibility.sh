@@ -244,6 +244,9 @@ expect_local "Проценты: проверенный SQL-снимок" "src/co
 expect_local "Проценты: проверенный физический баланс" "src/com/iCo/system/Queried.java" 'Double current = readFlatBalanceChecked(name);'
 expect_local "Проценты: транзакционная SQL-запись" "src/com/iCo/system/Queried.java" 'private static boolean applySqlInterest('
 expect_local "процент без Percent считается для каждого счета" "src/com/iCo/system/Interest.java" "Math.random() * (high - low)"
+expect_local "NBT: запрет дублированных ключей" "src/com/iCo/util/nbt/NBTInputStream.java" 'Duplicate NBT compound key'
+expect_local "NBT: общий лимит тегов" "src/com/iCo/util/nbt/NBTInputStream.java" 'MAX_TAGS = 1 << 18'
+expect_local "NBT: общий лимит массивов" "src/com/iCo/util/nbt/NBTInputStream.java" 'MAX_ALLOCATION_BYTES'
 expect_local "InventoryDB: проверка содержимого NBT" "src/com/iCo/IO/InventoryDB.java" 'validInventoryContents(inventoryTag, major, minor)'
 expect_local "InventoryDB: не принимать занятый слот дважды" "src/com/iCo/IO/InventoryDB.java" 'if(occupied[slot]) return false;'
 expect_local "InventoryDB: проверенное чтение баланса" "src/com/iCo/IO/InventoryDB.java" 'public Double getBalanceChecked(String name)'

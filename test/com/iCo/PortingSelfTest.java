@@ -1919,6 +1919,24 @@ public class PortingSelfTest {
                 assertTrue(Arrays.equals(original, Files.readAllBytes(bob.toPath())));
                 assertTrue(Arrays.equals(aliceBefore, Files.readAllBytes(alice.toPath())));
             }
+            // Два Inventory в одном compound раньше молча схлопывались в один.
+            java.io.DataOutputStream duplicateNbt = new java.io.DataOutputStream(
+                new java.util.zip.GZIPOutputStream(Files.newOutputStream(bob.toPath())));
+            try {
+                duplicateNbt.writeByte(NBTConstants.TYPE_COMPOUND); duplicateNbt.writeShort(0);
+                for(int n = 0; n < 2; n++) {
+                    duplicateNbt.writeByte(NBTConstants.TYPE_LIST); duplicateNbt.writeShort(9);
+                    duplicateNbt.write("Inventory".getBytes("UTF-8"));
+                    duplicateNbt.writeByte(NBTConstants.TYPE_COMPOUND); duplicateNbt.writeInt(0);
+                }
+                duplicateNbt.writeByte(NBTConstants.TYPE_END);
+            } finally { duplicateNbt.close(); }
+            byte[] duplicateBytes = Files.readAllBytes(bob.toPath());
+            assertNull(inventory.getBalanceChecked("bob"));
+            assertFalse(inventory.setBalance("bob", 1.0));
+            assertFalse(Queried.transfer("alice", "bob", 1.0));
+            assertTrue(Arrays.equals(duplicateBytes, Files.readAllBytes(bob.toPath())));
+            assertTrue(Arrays.equals(aliceBefore, Files.readAllBytes(alice.toPath())));
             values.put("Inventory", new ListTag<CompoundTag>("Inventory", CompoundTag.class, Collections.<CompoundTag>emptyList()));
             output = new NBTOutputStream(Files.newOutputStream(bob.toPath()));
             try { output.writeTag(new CompoundTag("", values)); } finally { output.close(); }
@@ -2116,6 +2134,50 @@ public class PortingSelfTest {
             Constants.Nodes.DatabaseTable.setValue(oldTable);
             Queried.reset();
         }
+    }
+
+    @Test
+    public void nbtRejectsDuplicateCompoundKeys() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        java.io.DataOutputStream data = new java.io.DataOutputStream(bytes);
+        data.writeByte(NBTConstants.TYPE_COMPOUND); data.writeShort(0);
+        for(int i = 0; i < 2; i++) {
+            data.writeByte(NBTConstants.TYPE_INT); data.writeShort(1); data.writeByte('x'); data.writeInt(i);
+        }
+        data.writeByte(NBTConstants.TYPE_END); data.close();
+        NBTInputStream input = new NBTInputStream(new ByteArrayInputStream(bytes.toByteArray()), false);
+        try {
+            input.readTag();
+            fail("Повторяющийся ключ compound должен приводить к отказу");
+        } catch(IOException expected) {
+            assertTrue(expected.getMessage().contains("Duplicate NBT compound key"));
+        } finally { input.close(); }
+    }
+
+    @Test
+    public void nbtRejectsExcessiveListAndArrayBeforeAllocation() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        java.io.DataOutputStream data = new java.io.DataOutputStream(bytes);
+        data.writeByte(NBTConstants.TYPE_LIST); data.writeShort(0);
+        data.writeByte(NBTConstants.TYPE_BYTE); data.writeInt(1 << 18); data.close();
+        NBTInputStream input = new NBTInputStream(new ByteArrayInputStream(bytes.toByteArray()), false);
+        try {
+            input.readTag();
+            fail("Слишком большой список должен отклоняться до чтения содержимого");
+        } catch(IOException expected) {
+            assertTrue(expected.getMessage().contains("Too many NBT list elements"));
+        } finally { input.close(); }
+        bytes = new ByteArrayOutputStream();
+        data = new java.io.DataOutputStream(bytes);
+        data.writeByte(NBTConstants.TYPE_LONG_ARRAY); data.writeShort(0);
+        data.writeInt(1 << 24); data.close();
+        input = new NBTInputStream(new ByteArrayInputStream(bytes.toByteArray()), false);
+        try {
+            input.readTag();
+            fail("Слишком большой массив должен отклоняться до выделения памяти");
+        } catch(IOException expected) {
+            assertTrue(expected.getMessage().contains("NBT allocation budget exceeded"));
+        } finally { input.close(); }
     }
 
     private static String resourceText(String name) throws Exception {

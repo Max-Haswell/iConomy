@@ -24,6 +24,12 @@ public final class NBTInputStream implements Closeable {
     /** Защита от битых/поддельных .dat: без лимитов чтение уходило в OOM или StackOverflowError. */
     private static final int MAX_DEPTH = 512;
     private static final int MAX_ARRAY_LENGTH = 1 << 24;
+    // Дополнительные совокупные лимиты: много небольших тегов и массивов
+    // по отдельности могут укладываться в MAX_ARRAY_LENGTH, но исчерпать память.
+    private static final int MAX_TAGS = 1 << 18;
+    private static final long MAX_ALLOCATION_BYTES = 64L * 1024L * 1024L;
+    private int tagCount = 0;
+    private long allocatedBytes = 0;
 
     /**
      * The data input stream.
@@ -76,6 +82,7 @@ public final class NBTInputStream implements Closeable {
         String name;
         if (type != NBTConstants.TYPE_END) {
             int nameLength = checkedLength(is.readShort() & 0xFFFF);
+            reserveAllocation(nameLength);
             byte[] nameBytes = new byte[nameLength];
             is.readFully(nameBytes);
             name = new String(nameBytes, NBTConstants.CHARSET);
@@ -101,6 +108,9 @@ public final class NBTInputStream implements Closeable {
         // на повреждённом players/*.dat.
         if (depth > MAX_DEPTH)
             throw new IOException("NBT nesting is too deep: " + depth);
+
+        if(++tagCount > MAX_TAGS)
+            throw new IOException("Too many NBT tags: " + tagCount);
 
         switch (type) {
         case NBTConstants.TYPE_END:
@@ -130,6 +140,7 @@ public final class NBTInputStream implements Closeable {
 
         case NBTConstants.TYPE_BYTE_ARRAY:
             int length = checkedLength(is.readInt());
+            reserveAllocation(length);
             byte[] bytes = new byte[length];
             is.readFully(bytes);
             return new ByteArrayTag(name, bytes);
@@ -137,12 +148,14 @@ public final class NBTInputStream implements Closeable {
         case NBTConstants.TYPE_STRING:
             // Длина строки беззнаковая: знаковый short давал NegativeArraySizeException.
             length = checkedLength(is.readShort() & 0xFFFF);
+            reserveAllocation(length);
             bytes = new byte[length];
             is.readFully(bytes);
             return new StringTag(name, new String(bytes, NBTConstants.CHARSET));
 
         case NBTConstants.TYPE_INT_ARRAY:
             int intLength = checkedLength(is.readInt());
+            reserveAllocation((long) intLength * 4L);
             int[] ints = new int[intLength];
             for (int i = 0; i < intLength; i++)
                 ints[i] = is.readInt();
@@ -150,6 +163,7 @@ public final class NBTInputStream implements Closeable {
 
         case NBTConstants.TYPE_LONG_ARRAY:
             int longLength = checkedLength(is.readInt());
+            reserveAllocation((long) longLength * 8L);
             long[] longs = new long[longLength];
             for (int i = 0; i < longLength; i++)
                 longs[i] = is.readLong();
@@ -158,6 +172,8 @@ public final class NBTInputStream implements Closeable {
         case NBTConstants.TYPE_LIST:
             int childType = is.readByte() & 0xFF;
             length = checkedLength(is.readInt());
+            if(length > MAX_TAGS - tagCount)
+                throw new IOException("Too many NBT list elements: " + length);
 
             Class<? extends Tag> clazz;
             try {
@@ -187,6 +203,8 @@ public final class NBTInputStream implements Closeable {
                 if(tag instanceof EndTag) {
                     break;
                 } else {
+                    if(tagMap.containsKey(tag.getName()))
+                        throw new IOException("Duplicate NBT compound key: " + tag.getName());
                     tagMap.put(tag.getName(), tag);
                 }
             }
@@ -196,6 +214,12 @@ public final class NBTInputStream implements Closeable {
         default:
             throw new IOException("Invalid tag type: " + type + ".");
         }
+    }
+
+    private void reserveAllocation(long bytes) throws IOException {
+        if(bytes < 0 || bytes > MAX_ALLOCATION_BYTES - allocatedBytes)
+            throw new IOException("NBT allocation budget exceeded");
+        allocatedBytes += bytes;
     }
 
     private static int checkedLength(int length) throws IOException {
